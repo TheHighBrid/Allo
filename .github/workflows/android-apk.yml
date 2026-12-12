@@ -15,16 +15,10 @@ on:
       - "gradle.properties"
       - ".github/workflows/android-apk.yml"
       - "signing/**"
+  # Release values come from repository variables so a manual dispatch cannot
+  # inject arbitrary values into the build (Checkov CKV_GHA_7). Maintainers set
+  # ALLO_VERSION_NAME / ALLO_VERSION_CODE once per release.
   workflow_dispatch:
-    inputs:
-      version_name:
-        description: Release version (without the v prefix)
-        required: true
-        default: '3.10.0'
-      version_code:
-        description: Android version code (must exceed every published build)
-        required: true
-        default: '20000'
 
 permissions:
   contents: read
@@ -100,10 +94,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
-          VERSION_CODE='${{ inputs.version_code }}'
-          VERSION_NAME='${{ inputs.version_name }}'
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::version_code must be a positive integer"; exit 1; }
-          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "::error::version_name must be a semantic version"; exit 1; }
+          VERSION_CODE='${{ vars.ALLO_VERSION_CODE }}'
+          VERSION_NAME='${{ vars.ALLO_VERSION_NAME }}'
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Set repository variable ALLO_VERSION_CODE to a positive integer before dispatching a release."; exit 1; }
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "::error::Set repository variable ALLO_VERSION_NAME to a semantic version before dispatching a release."; exit 1; }
           echo "ALLO_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "ALLO_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           ./gradlew assembleRelease -PALLO_VERSION_CODE="$VERSION_CODE" -PALLO_VERSION_NAME="$VERSION_NAME"
@@ -169,12 +163,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ALLO_VERSION_NAME: ${{ inputs.version_name }}
+          ALLO_VERSION_NAME: ${{ vars.ALLO_VERSION_NAME }}
         run: |
           set -euo pipefail
           TAG="v${ALLO_VERSION_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists. Dispatch with a new version."
+            echo "::error::Release $TAG already exists. Update ALLO_VERSION_NAME before dispatching."
             exit 1
           fi
           gh release create "$TAG" \

@@ -10,9 +10,15 @@ import java.util.concurrent.atomic.AtomicReference
  * This provides content-free turn state tracking that helps manage barge-in, interruptions,
  * and conversation pacing without accessing transcript content.
  */
+// Flow phases are a single atomic state machine.
+@Suppress("TooManyFunctions")
 class ConversationFlowTracker(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+
+    private companion object {
+        const val LOG_TAG = "ConversationFlow"
+    }
     
     /** Current conversation phase from the provider perspective */
     enum class FlowPhase {
@@ -48,12 +54,12 @@ class ConversationFlowTracker(
         if (previous == FlowPhase.AGENT_SPEAKING) {
             bargeInDetected.set(true)
             consecutiveBargeIns.incrementAndGet()
-            Log.d("ConversationFlow", "Barge-in detected at ${(now - previousChange).coerceAtLeast(0)}ms")
+            Log.d(LOG_TAG, "Barge-in detected at ${(now - previousChange).coerceAtLeast(0)}ms")
         } else {
             consecutiveBargeIns.set(0)
         }
         
-        Log.d("ConversationFlow", "User speech started, previous=$previous")
+        Log.d(LOG_TAG, "User speech started, previous=$previous")
     }
     
     /** Call when user ends speaking */
@@ -65,7 +71,7 @@ class ConversationFlowTracker(
         if (currentPhase.get() == FlowPhase.USER_SPEAKING) {
             currentPhase.set(FlowPhase.WAITING)
             lastPhaseChangeMs.set(now)
-            Log.d("ConversationFlow", "User speech ended, waiting for agent")
+            Log.d(LOG_TAG, "User speech ended, waiting for agent")
         }
     }
     
@@ -78,7 +84,7 @@ class ConversationFlowTracker(
         turnStartMs.set(now)
         bargeInDetected.set(false)
         
-        Log.d("ConversationFlow", "Agent speech started, previous=$previous")
+        Log.d(LOG_TAG, "Agent speech started, previous=$previous")
     }
     
     /** Call when agent ends speaking */
@@ -91,7 +97,7 @@ class ConversationFlowTracker(
             currentPhase.set(FlowPhase.WAITING)
             lastPhaseChangeMs.set(now)
         }
-        Log.d("ConversationFlow", "Agent speech ended")
+        Log.d(LOG_TAG, "Agent speech ended")
     }
     
     /** Call when agent is interrupted */
@@ -100,7 +106,7 @@ class ConversationFlowTracker(
         val previous = currentPhase.getAndSet(FlowPhase.INTERRUPTED)
         lastPhaseChangeMs.set(now)
         
-        Log.d("ConversationFlow", "Agent interrupted, previous=$previous")
+        Log.d(LOG_TAG, "Agent interrupted, previous=$previous")
     }
     
     /** Call when agent starts thinking/generating */
@@ -109,7 +115,7 @@ class ConversationFlowTracker(
         val previous = currentPhase.getAndSet(FlowPhase.AGENT_THINKING)
         lastPhaseChangeMs.set(now)
         
-        Log.d("ConversationFlow", "Agent thinking, previous=$previous")
+        Log.d(LOG_TAG, "Agent thinking, previous=$previous")
     }
     
     /** Call when turn completes */
@@ -119,7 +125,7 @@ class ConversationFlowTracker(
         lastPhaseChangeMs.set(now)
         bargeInDetected.set(false)
         
-        Log.d("ConversationFlow", "Turn completed")
+        Log.d(LOG_TAG, "Turn completed")
     }
     
     /** Call to reset conversation state */
@@ -132,7 +138,7 @@ class ConversationFlowTracker(
         bargeInDetected.set(false)
         consecutiveBargeIns.set(0L)
         
-        Log.d("ConversationFlow", "Conversation state reset")
+        Log.d(LOG_TAG, "Conversation state reset")
     }
     
     /** Get current phase */

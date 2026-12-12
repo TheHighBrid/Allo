@@ -39,6 +39,7 @@ val buildVersionCode = providers.gradleProperty("ALLO_VERSION_CODE")
     ?.toIntOrNull()
     ?.takeIf { it > 0 }
     ?: 30
+val buildConfigStringType = "String"
 val buildVersionName = providers.gradleProperty("ALLO_VERSION_NAME")
     .orNull
     ?.trim()
@@ -62,12 +63,12 @@ android {
         versionCode = buildVersionCode
         versionName = buildVersionName
 
-        buildConfigField("String", "ELEVENLABS_AGENT_ID", javaStringLiteral(secret("ELEVENLABS_AGENT_ID")))
-        buildConfigField("String", "ELEVENLABS_API_KEY", javaStringLiteral(secret("ELEVENLABS_API_KEY")))
-        buildConfigField("String", "ELEVENLABS_VOICE_ID", javaStringLiteral(secret("ELEVENLABS_VOICE_ID")))
-        buildConfigField("String", "GEMINI_API_KEY", javaStringLiteral(secret("GEMINI_API_KEY")))
-        buildConfigField("String", "GEMINI_TOKEN_BROKER_URL", javaStringLiteral(secret("GEMINI_TOKEN_BROKER_URL")))
-        buildConfigField("String", "CONTACT_NAME", javaStringLiteral(secret("CONTACT_NAME").ifEmpty { "Kenza" }))
+        buildConfigField(buildConfigStringType, "ELEVENLABS_AGENT_ID", javaStringLiteral(secret("ELEVENLABS_AGENT_ID")))
+        buildConfigField(buildConfigStringType, "ELEVENLABS_API_KEY", javaStringLiteral(secret("ELEVENLABS_API_KEY")))
+        buildConfigField(buildConfigStringType, "ELEVENLABS_VOICE_ID", javaStringLiteral(secret("ELEVENLABS_VOICE_ID")))
+        buildConfigField(buildConfigStringType, "GEMINI_API_KEY", javaStringLiteral(secret("GEMINI_API_KEY")))
+        buildConfigField(buildConfigStringType, "GEMINI_TOKEN_BROKER_URL", javaStringLiteral(secret("GEMINI_TOKEN_BROKER_URL")))
+        buildConfigField(buildConfigStringType, "CONTACT_NAME", javaStringLiteral(secret("CONTACT_NAME").ifEmpty { "Kenza" }))
     }
 
     signingConfigs {
@@ -83,8 +84,8 @@ android {
 
     buildTypes {
         release {
-            buildConfigField("String", "GEMINI_API_KEY", "\"\"")
-            buildConfigField("String", "ELEVENLABS_API_KEY", "\"\"")
+            buildConfigField(buildConfigStringType, "GEMINI_API_KEY", "\"\"")
+            buildConfigField(buildConfigStringType, "ELEVENLABS_API_KEY", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

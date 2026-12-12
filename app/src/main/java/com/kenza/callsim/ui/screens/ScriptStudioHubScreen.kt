@@ -74,7 +74,62 @@ fun ScriptStudioHubScreen(
     }
 
     val library = remember(refreshKey) { projects.projects() }
+    val startNewScript = {
+        val id = projects.create()
+        projects.activate(id)
+        editorOpen = true
+    }
 
+    ScriptStudioLibrary(
+        library = library,
+        modifier = modifier,
+        actions = ScriptLibraryActions(
+            onBack = onBack,
+            onNewScript = startNewScript,
+            onOpen = { project ->
+                if (projects.activate(project.id) != null) editorOpen = true
+            },
+            onRename = { project, title ->
+                projects.rename(project.id, title)
+                refreshKey++
+            },
+            onDuplicate = { project ->
+                projects.duplicate(project.id)
+                refreshKey++
+            },
+            onDelete = { project -> pendingDelete = project },
+        ),
+    )
+
+    pendingDelete?.let { project ->
+        DeleteScriptDialog(
+            project = project,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                projects.delete(project.id)
+                pendingDelete = null
+                refreshKey++
+            },
+        )
+    }
+}
+
+/** Every project-library action, so the list composable stays a pure renderer. */
+private data class ScriptLibraryActions(
+    val onBack: () -> Unit,
+    val onNewScript: () -> Unit,
+    val onOpen: (ScriptProjectSummary) -> Unit,
+    val onRename: (ScriptProjectSummary, String) -> Unit,
+    val onDuplicate: (ScriptProjectSummary) -> Unit,
+    val onDelete: (ScriptProjectSummary) -> Unit,
+)
+
+@Composable
+private fun ScriptStudioLibrary(
+    library: List<ScriptProjectSummary>,
+    modifier: Modifier,
+    actions: ScriptLibraryActions,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -84,27 +139,16 @@ fun ScriptStudioHubScreen(
     ) {
         IosNavHeader(
             title = "Script Studio",
-            onBack = onBack,
+            onBack = actions.onBack,
             trailing = {
-                TextButton(
-                    onClick = {
-                        val id = projects.create()
-                        projects.activate(id)
-                        editorOpen = true
-                    },
-                ) { Text("New", color = IOSColors.Blue) }
+                TextButton(onClick = actions.onNewScript) { Text("New", color = IOSColors.Blue) }
             },
         )
         IosFooterNote(
             "Projects save automatically on this device. Open one to continue exactly where you left it.",
         )
-
         Button(
-            onClick = {
-                val id = projects.create()
-                projects.activate(id)
-                editorOpen = true
-            },
+            onClick = actions.onNewScript,
             colors = ButtonDefaults.buttonColors(containerColor = IOSColors.Green),
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
@@ -114,59 +158,55 @@ fun ScriptStudioHubScreen(
         Spacer(Modifier.height(18.dp))
         IosSectionCaption("Your scripts")
         if (library.isEmpty()) {
-            IosGroupedCard {
-                Column(Modifier.padding(18.dp)) {
-                    Text("No scripts yet", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Start with a 10 to 45 minute request, then edit and keep the result as a project.",
-                        color = IOSColors.SecondaryLabel,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 5.dp),
-                    )
-                }
-            }
+            EmptyScriptLibrary()
         } else {
             library.forEach { project ->
                 ScriptProjectCard(
                     project = project,
-                    onOpen = {
-                        if (projects.activate(project.id) != null) editorOpen = true
-                    },
-                    onRename = { title ->
-                        projects.rename(project.id, title)
-                        refreshKey++
-                    },
-                    onDuplicate = {
-                        projects.duplicate(project.id)
-                        refreshKey++
-                    },
-                    onDelete = { pendingDelete = project },
+                    onOpen = { actions.onOpen(project) },
+                    onRename = { title -> actions.onRename(project, title) },
+                    onDuplicate = { actions.onDuplicate(project) },
+                    onDelete = { actions.onDelete(project) },
                 )
                 Spacer(Modifier.height(12.dp))
             }
         }
         Spacer(Modifier.height(30.dp))
     }
+}
 
-    pendingDelete?.let { project ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete script?") },
-            text = { Text("${project.title} will be permanently removed from this device.") },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        projects.delete(project.id)
-                        pendingDelete = null
-                        refreshKey++
-                    },
-                ) { Text("Delete", color = IOSColors.Red) }
-            },
-        )
+@Composable
+private fun EmptyScriptLibrary() {
+    IosGroupedCard {
+        Column(Modifier.padding(18.dp)) {
+            Text("No scripts yet", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Start with a 10 to 45 minute request, then edit and keep the result as a project.",
+                color = IOSColors.SecondaryLabel,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 5.dp),
+            )
+        }
     }
+}
+
+@Composable
+private fun DeleteScriptDialog(
+    project: ScriptProjectSummary,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete script?") },
+        text = { Text("${project.title} will be permanently removed from this device.") },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Delete", color = IOSColors.Red) }
+        },
+    )
 }
 
 @Composable

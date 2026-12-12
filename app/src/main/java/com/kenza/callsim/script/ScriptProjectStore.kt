@@ -17,6 +17,8 @@ data class ScriptProjectSummary(
  * Bounded local project library built on the same private preferences as the current draft.
  * Draft payloads reuse [ScriptStudioDraftCodec], keeping one serialization format for the editor.
  */
+// Project library is one preferences-backed consistency boundary.
+@Suppress("TooManyFunctions")
 class ScriptProjectStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
@@ -25,10 +27,10 @@ class ScriptProjectStore(context: Context) {
         .sortedByDescending { it.updatedAt }
 
     @Synchronized
-    fun create(title: String = "Untitled script", draft: ScriptStudioDraft = emptyDraft()): String {
+    fun create(title: String = DEFAULT_TITLE, draft: ScriptStudioDraft = emptyDraft()): String {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
-        val cleanTitle = title.trim().ifBlank { "Untitled script" }.take(MAX_TITLE_CHARS)
+        val cleanTitle = title.trim().ifBlank { DEFAULT_TITLE }.take(MAX_TITLE_CHARS)
         val updated = (projects() + ScriptProjectSummary(id, cleanTitle, now, now))
             .sortedByDescending { it.updatedAt }
             .take(MAX_PROJECTS)
@@ -79,7 +81,7 @@ class ScriptProjectStore(context: Context) {
 
     @Synchronized
     fun rename(id: String, title: String): Boolean {
-        val clean = title.trim().ifBlank { "Untitled script" }.take(MAX_TITLE_CHARS)
+        val clean = title.trim().ifBlank { DEFAULT_TITLE }.take(MAX_TITLE_CHARS)
         val current = projects()
         if (current.none { it.id == id }) return false
         val now = System.currentTimeMillis()
@@ -136,6 +138,7 @@ class ScriptProjectStore(context: Context) {
             generatedTitle = null,
         )
 
+        private const val DEFAULT_TITLE = "Untitled script"
         private const val PREFERENCES = "kenza_script_studio"
         private const val KEY_INDEX = "project_index_v1"
         private const val KEY_ACTIVE_PROJECT = "active_project_id"
@@ -156,16 +159,18 @@ class ScriptProjectStore(context: Context) {
         }
 
         private fun decodeIndex(raw: String): List<ScriptProjectSummary> = raw.lineSequence()
-            .mapNotNull { line ->
-                val fields = line.split('|')
-                if (fields.size != 4) return@mapNotNull null
-                val created = fields[1].toLongOrNull() ?: return@mapNotNull null
-                val updated = fields[2].toLongOrNull() ?: return@mapNotNull null
-                val title = runCatching { decode(fields[3]) }.getOrNull() ?: return@mapNotNull null
-                ScriptProjectSummary(fields[0], title, created, updated)
-            }
+            .mapNotNull(::decodeIndexLine)
             .distinctBy { it.id }
             .toList()
+
+        private fun decodeIndexLine(line: String): ScriptProjectSummary? {
+            val fields = line.split('|')
+            if (fields.size != 4) return null
+            val created = fields[1].toLongOrNull() ?: return null
+            val updated = fields[2].toLongOrNull() ?: return null
+            val title = runCatching { decode(fields[3]) }.getOrNull() ?: return null
+            return ScriptProjectSummary(fields[0], title, created, updated)
+        }
 
         private fun encode(value: String): String = Base64.getEncoder()
             .encodeToString(value.toByteArray(StandardCharsets.UTF_8))

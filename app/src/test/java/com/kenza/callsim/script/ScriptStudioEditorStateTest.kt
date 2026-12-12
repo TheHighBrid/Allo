@@ -6,6 +6,10 @@ import org.junit.Test
 
 class ScriptStudioEditorStateTest {
 
+    private companion object {
+        const val MEMORY_A = "memory-a"
+    }
+
     @Test
     fun `edited script text recalculates duration and exposes one-sided dialogue warnings`() {
         val editor = ScriptStudioEditorState(
@@ -27,7 +31,7 @@ class ScriptStudioEditorStateTest {
             callReason = "An affectionate weekend catch-up",
             mood = "playful and tired",
             topicsText = "Melato launch, weekend plans\nfamily",
-            selectedMemoryIds = listOf("memory-a", "memory-b", "memory-a"),
+            selectedMemoryIds = listOf(MEMORY_A, "memory-b", MEMORY_A),
             affection = IntensityLevel.HIGH,
             humor = IntensityLevel.MODERATE,
             flirtation = IntensityLevel.LOW,
@@ -43,7 +47,7 @@ class ScriptStudioEditorStateTest {
         assertEquals("An affectionate weekend catch-up", request.callReason)
         assertEquals("playful and tired", request.kenzaMood)
         assertEquals(listOf("Melato launch", "weekend plans", "family"), request.mainTopics)
-        assertEquals(listOf("memory-a", "memory-b"), request.selectedMemoryIds)
+        assertEquals(listOf(MEMORY_A, "memory-b"), request.selectedMemoryIds)
         assertEquals(IntensityLevel.HIGH, request.affection)
         assertEquals(IntensityLevel.MODERATE, request.humor)
         assertEquals(IntensityLevel.LOW, request.flirtation)

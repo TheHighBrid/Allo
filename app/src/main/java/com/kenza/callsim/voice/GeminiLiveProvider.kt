@@ -1,5 +1,6 @@
 package com.kenza.callsim.voice
 
+
 import android.util.Base64
 import android.util.Log
 import okhttp3.OkHttpClient
@@ -14,16 +15,32 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
+private const val VALUE_TURN_COMPLETE = "turnComplete"
+
+/** Everything needed to open one Gemini Live session. */
+data class GeminiLiveConfig(
+    val apiKey: String,
+    val model: String,
+    val voiceName: String,
+    val systemPrompt: String,
+    val tokenBrokerUrl: String = "",
+    val adaptiveTurns: Boolean = false,
+)
+
 /** Google Gemini Live API provider. */
+// One provider must own its socket, session-resume and protocol handlers.
+@Suppress("TooManyFunctions")
 class GeminiLiveProvider(
-    private val apiKey: String,
-    private val model: String,
-    private val voiceName: String,
-    private val systemPrompt: String,
+    private val config: GeminiLiveConfig,
     private val listener: VoiceProvider.Listener,
-    private val tokenBrokerUrl: String = "",
-    private val adaptiveTurns: Boolean = false,
 ) : VoiceProvider {
+
+    private val apiKey = config.apiKey
+    private val model = config.model
+    private val voiceName = config.voiceName
+    private val systemPrompt = config.systemPrompt
+    private val tokenBrokerUrl = config.tokenBrokerUrl
+    private val adaptiveTurns = config.adaptiveTurns
 
     companion object {
         private const val TAG = "GeminiLive"
@@ -71,15 +88,19 @@ class GeminiLiveProvider(
         }
         if (tokenBrokerUrl.isBlank()) {
             connect(resuming = false, lifecycle = epoch)
-        } else thread(name = "gemini-token") {
-            val token = fetchEphemeralToken()
-            if (!isLifecycleActive(epoch)) return@thread
-            if (token == null) {
-                listener.onClosed("Ephemeral token broker request failed.", fatal = true)
-            } else {
-                sessionEphemeralToken = token
-                connect(resuming = false, ephemeralToken = token, lifecycle = epoch)
-            }
+        } else {
+            thread(name = "gemini-token") { requestTokenThenConnect(epoch) }
+        }
+    }
+
+    private fun requestTokenThenConnect(epoch: Long) {
+        val token = fetchEphemeralToken()
+        if (!isLifecycleActive(epoch)) return
+        if (token == null) {
+            listener.onClosed("Ephemeral token broker request failed.", fatal = true)
+        } else {
+            sessionEphemeralToken = token
+            connect(resuming = false, ephemeralToken = token, lifecycle = epoch)
         }
     }
 
@@ -178,9 +199,12 @@ class GeminiLiveProvider(
     private fun fetchEphemeralToken(): String? = runCatching {
         require(tokenBrokerUrl.startsWith("https://"))
         http.newCall(Request.Builder().url(tokenBrokerUrl).get().build()).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val json = JSONObject(response.body?.string().orEmpty())
-            json.optString("token").ifBlank { json.optString("name") }.takeIf { it.isNotBlank() }
+            if (!response.isSuccessful) {
+                null
+            } else {
+                val json = JSONObject(response.body?.string().orEmpty())
+                json.optString("token").ifBlank { json.optString("name") }.takeIf { it.isNotBlank() }
+            }
         }
     }.getOrNull()
 
@@ -231,71 +255,96 @@ class GeminiLiveProvider(
     private fun handle(connectionId: Int, text: String) {
         if (!isCurrent(connectionId)) return
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
-        json.optJSONObject("usageMetadata")?.let { usage ->
-            listener.onUsage(
-                usage.optInt("totalTokenCount").takeIf { usage.has("totalTokenCount") },
-                usage.optInt("promptTokenCount").takeIf { usage.has("promptTokenCount") },
-                usage.optInt("responseTokenCount").takeIf { usage.has("responseTokenCount") },
-            )
-        }
+        handleUsage(json)
         when {
-            json.has("setupComplete") -> {
-                consecutiveResumeAttempts = 0
-                goAwayPending = false
-                synchronized(connectionLock) { readyForAudio = true }
-                timing.sessionReady()
-                timing.reconnectReady()
-                listener.onReady(OUTPUT_SAMPLE_RATE)
-            }
-            json.has("sessionResumptionUpdate") -> {
-                val update = json.optJSONObject("sessionResumptionUpdate") ?: return
-                val handle = update.optString("newHandle").takeIf { it.isNotBlank() }
-                checkpointCurrent = update.optBoolean("resumable") && handle != null
-                if (checkpointCurrent) latestSessionHandle = handle
-            }
-            json.has("serverContent") -> {
-                val content = json.getJSONObject("serverContent")
-                if (content.optBoolean("interrupted")) {
-                    modelGenerating = false
-                    timing.interrupted()
-                    listener.onInterrupted()
-                }
-                content.optJSONObject("inputTranscription")?.optString("text")
-                    ?.takeIf { it.isNotEmpty() }?.let { finalized ->
-                        if (adaptiveTurns) synchronized(connectionLock) { activityGate.onTranscript(finalized) }
-                        timing.speechFinalized()
-                        listener.onUserText(finalized)
-                    }
-                content.optJSONObject("outputTranscription")?.optString("text")
-                    ?.takeIf { it.isNotEmpty() }?.let(listener::onAgentText)
-                if (!content.optBoolean("interrupted")) content.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
-                    modelGenerating = true
-                    checkpointCurrent = false
-                    for (index in 0 until parts.length()) {
-                        val data = parts.optJSONObject(index)?.optJSONObject("inlineData")
-                            ?.optString("data").orEmpty()
-                        if (data.isNotEmpty()) {
-                            timing.firstAudio()
-                            runCatching { Base64.decode(data, Base64.DEFAULT) }
-                                .getOrNull()?.let(listener::onAgentAudio)
-                        }
-                    }
-                }
-                if (content.optBoolean("generationComplete")) listener.onGenerationComplete()
-                if (content.optBoolean("turnComplete")) listener.onTurnComplete()
-                if (content.optBoolean("generationComplete") || content.optBoolean("turnComplete")) {
-                    // Wait for turnComplete/checkpoint and caller silence, not simply generationComplete.
-                    if (content.optBoolean("turnComplete")) modelGenerating = false
-                }
-            }
-            json.has("goAway") -> {
-                if (!goAwayPending) {
-                    goAwayPending = true
-                    timing.goAway()
-                    scheduleGoAwayResume(connectionId, parseGoAwayDelayMs(json.optJSONObject("goAway")?.opt("timeLeft")))
-                }
-            }
+            json.has("setupComplete") -> handleSetupComplete()
+            json.has("sessionResumptionUpdate") -> handleResumption(json)
+            json.has("serverContent") -> handleServerContent(json.getJSONObject("serverContent"))
+            json.has("goAway") -> handleGoAway(connectionId, json)
         }
+    }
+
+    private fun handleUsage(json: JSONObject) {
+        val usage = json.optJSONObject("usageMetadata") ?: return
+        listener.onUsage(
+            usage.optInt("totalTokenCount").takeIf { usage.has("totalTokenCount") },
+            usage.optInt("promptTokenCount").takeIf { usage.has("promptTokenCount") },
+            usage.optInt("responseTokenCount").takeIf { usage.has("responseTokenCount") },
+        )
+    }
+
+    private fun handleSetupComplete() {
+        consecutiveResumeAttempts = 0
+        goAwayPending = false
+        synchronized(connectionLock) { readyForAudio = true }
+        timing.sessionReady()
+        timing.reconnectReady()
+        listener.onReady(OUTPUT_SAMPLE_RATE)
+    }
+
+    private fun handleResumption(json: JSONObject) {
+        val update = json.optJSONObject("sessionResumptionUpdate") ?: return
+        val handle = update.optString("newHandle").takeIf { it.isNotBlank() }
+        checkpointCurrent = update.optBoolean("resumable") && handle != null
+        if (checkpointCurrent) latestSessionHandle = handle
+    }
+
+    private fun handleServerContent(content: JSONObject) {
+        handleInterruption(content)
+        handleInputTranscription(content)
+        content.optJSONObject("outputTranscription")?.optString("text")
+            ?.takeIf { it.isNotEmpty() }?.let(listener::onAgentText)
+        if (!content.optBoolean("interrupted")) {
+            content.optJSONObject("modelTurn")?.optJSONArray("parts")?.let(::handleModelTurn)
+        }
+        handleTurnState(content)
+    }
+
+    private fun handleInterruption(content: JSONObject) {
+        if (!content.optBoolean("interrupted")) return
+        modelGenerating = false
+        timing.interrupted()
+        listener.onInterrupted()
+    }
+
+    private fun handleInputTranscription(content: JSONObject) {
+        val finalized = content.optJSONObject("inputTranscription")?.optString("text")
+            ?.takeIf { it.isNotEmpty() } ?: return
+        if (adaptiveTurns) synchronized(connectionLock) { activityGate.onTranscript(finalized) }
+        timing.speechFinalized()
+        listener.onUserText(finalized)
+    }
+
+    private fun handleModelTurn(parts: JSONArray) {
+        modelGenerating = true
+        checkpointCurrent = false
+        for (index in 0 until parts.length()) {
+            val data = parts.optJSONObject(index)?.optJSONObject("inlineData")
+                ?.optString("data").orEmpty()
+            if (data.isEmpty()) continue
+            timing.firstAudio()
+            runCatching { Base64.decode(data, Base64.DEFAULT) }
+                .getOrNull()?.let(listener::onAgentAudio)
+        }
+    }
+
+    private fun handleTurnState(content: JSONObject) {
+        if (content.optBoolean("generationComplete")) listener.onGenerationComplete()
+        // Wait for turnComplete/checkpoint and caller silence, not simply generationComplete.
+        if (content.optBoolean(VALUE_TURN_COMPLETE)) {
+            listener.onTurnComplete()
+            modelGenerating = false
+        }
+    }
+
+    private fun handleGoAway(connectionId: Int, json: JSONObject) {
+        if (goAwayPending) return
+        goAwayPending = true
+        timing.goAway()
+        scheduleGoAwayResume(
+            connectionId,
+            parseGoAwayDelayMs(json.optJSONObject("goAway")?.opt("timeLeft")),
+        )
     }
 
     override fun sendAudio(pcm16le16k: ByteArray) {

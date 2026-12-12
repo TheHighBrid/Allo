@@ -59,13 +59,8 @@ fun VoiceLabScreen(
     onClose: () -> Unit,
     onSaveRating: (VoiceLabRating) -> Unit = {},
 ) {
-    var index by remember { mutableIntStateOf(0) }
-    var revealed by remember { mutableStateOf(false) }
-    var naturalness by remember { mutableFloatStateOf(3f) }
-    var latencyFeel by remember { mutableFloatStateOf(3f) }
-    var likeKenza by remember { mutableFloatStateOf(3f) }
-
-    val candidate = candidates.getOrNull(index % candidates.size.coerceAtLeast(1))
+    val form = remember { VoiceLabFormState() }
+    val candidate = candidates.getOrNull(form.index % candidates.size.coerceAtLeast(1))
 
     Column(
         modifier = Modifier
@@ -74,64 +69,112 @@ fun VoiceLabScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Kenza Voice Lab", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Blind A/B: rate naturalness, turn-taking, and how much the sample sounds like Kenza. " +
-                "Names stay hidden until you reveal them.",
-            style = MaterialTheme.typography.bodyMedium,
+        VoiceLabIntro(currentVoiceId, candidate, form.index, candidates.size, form.revealed)
+        RatingRow("Naturalness", form.naturalness) { form.naturalness = it }
+        RatingRow("Latency / turn-taking", form.latencyFeel) { form.latencyFeel = it }
+        RatingRow("Sounds like Kenza", form.likeKenza) { form.likeKenza = it }
+        VoiceLabSampleControls(
+            revealed = form.revealed,
+            onToggleReveal = { form.revealed = !form.revealed },
+            onNextSample = { form.nextSample(candidates.size) },
         )
-        Text("Active voice in Settings: $currentVoiceId", style = MaterialTheme.typography.bodySmall)
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (revealed) "Voice: ${candidate?.displayWhenRevealed ?: "—"}"
-            else "Sample ${index + 1} of ${candidates.size} (name hidden)",
-            style = MaterialTheme.typography.titleMedium,
+        VoiceLabActions(
+            candidate = candidate,
+            form = form,
+            onApplyVoice = onApplyVoice,
+            onClose = onClose,
+            onSaveRating = onSaveRating,
         )
+    }
+}
 
-        RatingRow("Naturalness", naturalness) { naturalness = it }
-        RatingRow("Latency / turn-taking", latencyFeel) { latencyFeel = it }
-        RatingRow("Sounds like Kenza", likeKenza) { likeKenza = it }
+/** Mutable rating and sample-selection state for the blind voice comparison. */
+private class VoiceLabFormState {
+    var index by mutableIntStateOf(0)
+    var revealed by mutableStateOf(false)
+    var naturalness by mutableFloatStateOf(3f)
+    var latencyFeel by mutableFloatStateOf(3f)
+    var likeKenza by mutableFloatStateOf(3f)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { revealed = !revealed }) {
-                Text(if (revealed) "Hide name" else "Reveal name")
-            }
-            OutlinedButton(
-                onClick = {
-                    index = (index + 1) % candidates.size.coerceAtLeast(1)
-                    revealed = false
-                    naturalness = 3f
-                    latencyFeel = 3f
-                    likeKenza = 3f
-                },
-            ) { Text("Next sample") }
+    fun nextSample(candidateCount: Int) {
+        index = (index + 1) % candidateCount.coerceAtLeast(1)
+        revealed = false
+        naturalness = 3f
+        latencyFeel = 3f
+        likeKenza = 3f
+    }
+}
+
+@Composable
+private fun VoiceLabIntro(
+    currentVoiceId: String,
+    candidate: VoiceLabCandidate?,
+    index: Int,
+    total: Int,
+    revealed: Boolean,
+) {
+    Text("Kenza Voice Lab", style = MaterialTheme.typography.headlineSmall)
+    Text(
+        "Blind A/B: rate naturalness, turn-taking, and how much the sample sounds like Kenza. " +
+            "Names stay hidden until you reveal them.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text("Active voice in Settings: $currentVoiceId", style = MaterialTheme.typography.bodySmall)
+
+    Spacer(Modifier.height(8.dp))
+    Text(
+        if (revealed) "Voice: ${candidate?.displayWhenRevealed ?: "—"}"
+        else "Sample ${index + 1} of $total (name hidden)",
+        style = MaterialTheme.typography.titleMedium,
+    )
+}
+
+@Composable
+private fun VoiceLabSampleControls(
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onNextSample: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = onToggleReveal) {
+            Text(if (revealed) "Hide name" else "Reveal name")
         }
+        OutlinedButton(onClick = onNextSample) { Text("Next sample") }
+    }
+}
 
-        Button(
-            onClick = {
-                val id = candidate?.id ?: return@Button
+@Composable
+private fun VoiceLabActions(
+    candidate: VoiceLabCandidate?,
+    form: VoiceLabFormState,
+    onApplyVoice: (String) -> Unit,
+    onClose: () -> Unit,
+    onSaveRating: (VoiceLabRating) -> Unit,
+) {
+    Button(
+        onClick = {
+            candidate?.id?.let { id ->
                 onSaveRating(
                     VoiceLabRating(
                         voiceId = id,
-                        naturalness = naturalness.toInt(),
-                        latencyFeel = latencyFeel.toInt(),
-                        likeKenza = likeKenza.toInt(),
+                        naturalness = form.naturalness.toInt(),
+                        latencyFeel = form.latencyFeel.toInt(),
+                        likeKenza = form.likeKenza.toInt(),
                     ),
                 )
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Save rating") }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Save rating") }
 
-        Button(
-            onClick = { candidate?.id?.let(onApplyVoice) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = candidate != null,
-        ) { Text("Apply this voice in Settings") }
+    Button(
+        onClick = { candidate?.id?.let(onApplyVoice) },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = candidate != null,
+    ) { Text("Apply this voice in Settings") }
 
-        OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
-            Text("Close")
-        }
+    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
+        Text("Close")
     }
 }
 

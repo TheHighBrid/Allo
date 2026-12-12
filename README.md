@@ -220,7 +220,7 @@ app/src/main/java/com/kenza/callsim/
 
 GitHub Actions runs unit tests, lint, and a debug APK compile check for pushes and pull requests affecting Android code. These validation runs do not require release-signing secrets.
 
-To publish an installable update, run **Build Android APK** manually, enter a new semantic `version_name` and a monotonically increasing `version_code`, and choose **Run workflow**. The manual run restores `ALLO_SIGNING_BUNDLE`, verifies the APK package/version/signing certificate, and creates a GitHub release containing the signed APK and verification metadata. The repository secret must contain a base64-encoded ZIP with `keystore.properties` and `.ci-signing/allo-update.p12`.
+To publish an installable update, set the repository variables `ALLO_VERSION_NAME` (semantic version) and `ALLO_VERSION_CODE` (monotonically increasing integer) once per release, then run **Build Android APK** manually and choose **Run workflow**. Release values come from repository variables rather than dispatch inputs so a manual run cannot inject arbitrary build parameters. The manual run restores `ALLO_SIGNING_BUNDLE`, verifies the APK package/version/signing certificate, and creates a GitHub release containing the signed APK and verification metadata. The repository secret must contain a base64-encoded ZIP with `keystore.properties` and `.ci-signing/allo-update.p12`.
 
 ## Troubleshooting
 

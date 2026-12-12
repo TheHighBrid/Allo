@@ -11,7 +11,6 @@ object MemoryContext {
     fun build(store: MemoryStore, contactName: String, now: Long): String =
         KenzaContextAssembler.assemble(
             store = store,
-            personaName = contactName,
-            now = now,
+            request = ContextRequest(personaName = contactName, now = now),
         ).toPrompt()
 }

@@ -61,7 +61,7 @@ All changes have been committed to the main branch and pushed to GitHub.
 
 ## Module 2: iOS-Style Aesthetic Theme
 
-### New Files Created
+### New Files Created (iOS Theme)
 
 #### 1. `ProximitySensorManager.kt`
 - **Location**: `app/src/main/java/com/kenza/callsim/call/ProximitySensorManager.kt`
@@ -87,7 +87,7 @@ All changes have been committed to the main branch and pushed to GitHub.
   - Handles contact ID lookup from phone numbers and names
   - Provides async photo loading with Coil image loader
 
-### Modified Files
+### Modified Files (iOS Theme)
 
 #### 1. `Theme.kt`
 - **Location**: `app/src/main/java/com/kenza/callsim/ui/theme/Theme.kt`

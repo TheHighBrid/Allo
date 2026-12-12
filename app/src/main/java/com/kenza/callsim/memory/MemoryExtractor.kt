@@ -10,6 +10,9 @@ import java.net.URL
 import java.util.UUID
 import kotlin.concurrent.thread
 
+private const val JSON_PARTS = "parts"
+private val REMEMBER_PATTERN = Regex("(?i)\\bremember(?: that| this)?\\s+(.+)")
+
 /**
  * Distills a completed call into a compact summary, reviewable memory candidates,
  * future plans and unresolved topics. Raw transcripts are used only for extraction
@@ -21,7 +24,6 @@ object MemoryExtractor {
     private const val MODEL = "gemini-2.5-flash"
 
     fun extract(
-        context: Context,
         apiKey: String,
         contactName: String,
         transcript: List<Pair<String, String>>,
@@ -29,23 +31,33 @@ object MemoryExtractor {
         startedAt: Long? = null,
     ) {
         if (transcript.size < 2) return
-        context.applicationContext
         val endedAt = System.currentTimeMillis()
-
+        val input = ExtractionInput(apiKey, contactName, transcript, store, startedAt, endedAt)
         thread(name = "memory-extract") {
-            if (apiKey.isBlank()) {
-                completeWithLocalFallback(store, transcript, endedAt, "Gemini API key is not configured", startedAt)
-                return@thread
-            }
+            runExtraction(input)
+        }
+    }
 
-            runCatching {
-                val conversation = transcript.joinToString("\n") { (role, text) ->
-                    val speaker = if (role == "user") "Mohamed" else contactName
-                    "$speaker: ${text.trim()}"
-                }.takeLast(18_000)
+    private fun runExtraction(input: ExtractionInput) {
+        val apiKey = input.apiKey
+        val contactName = input.contactName
+        val transcript = input.transcript
+        val store = input.store
+        val startedAt = input.startedAt
+        val endedAt = input.endedAt
+        if (apiKey.isBlank()) {
+            completeWithLocalFallback(store, transcript, endedAt, "Gemini API key is not configured", startedAt)
+            return
+        }
+        runCatching {
+            val conversation = transcript.joinToString("\n") { (role, text) ->
+                val speaker = if (role == "user") "Mohamed" else contactName
+                "$speaker: ${text.trim()}"
+            }.takeLast(18_000)
 
-                val result = requestExtraction(apiKey, contactName, conversation)
-                store.completeLatestCall(
+            val result = requestExtraction(apiKey, contactName, conversation)
+            store.completeLatestCall(
+                CompletedCall(
                     endedAt = endedAt,
                     summary = result.summary,
                     mood = result.mood,
@@ -55,17 +67,16 @@ object MemoryExtractor {
                     followUpNotBefore = result.followUpDelayHours?.let { endedAt + it * 3_600_000L },
                     candidateMemories = result.memories,
                     startedAt = startedAt,
-                )
-                Log.i(TAG, "queued ${result.memories.size} memory candidates for user review")
-            }.onFailure { error ->
-                Log.w(TAG, "extraction failed: ${error.message}")
-                completeWithLocalFallback(store, transcript, endedAt, error.message ?: "Summary failed", startedAt)
-            }
+                ),
+            )
+            Log.i(TAG, "queued ${result.memories.size} memory candidates for user review")
+        }.onFailure { error ->
+            Log.w(TAG, "extraction failed: ${error.message}")
+            completeWithLocalFallback(store, transcript, endedAt, error.message ?: "Summary failed", startedAt)
         }
     }
 
-    private fun requestExtraction(apiKey: String, name: String, conversation: String): ExtractionResult {
-        val instruction = """
+    private fun extractionInstructions(name: String): String = """
             You are the private post-call memory curator for $name, a realistic phone-call character.
             Read the transcript and return ONLY one JSON object. Be factual and conservative.
             Never invent a memory, motive, relationship event, diagnosis, or personal detail.
@@ -105,17 +116,20 @@ object MemoryExtractor {
             - Include followUpDelayHours only as an integer 1–720 if the transcript explicitly gives a future follow-up time; otherwise null. Do not infer a deadline or invent urgency. Mood should include the closing tone only when supported.
         """.trimIndent()
 
+    private fun requestExtraction(apiKey: String, name: String, conversation: String): ExtractionResult {
+        val instruction = extractionInstructions(name)
+
         val body = JSONObject().apply {
             put(
                 "systemInstruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction)))
+                JSONObject().put(JSON_PARTS, JSONArray().put(JSONObject().put("text", instruction)))
             )
             put(
                 "contents",
                 JSONArray().put(
                     JSONObject()
                         .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", conversation)))
+                        .put(JSON_PARTS, JSONArray().put(JSONObject().put("text", conversation)))
                 )
             )
             put(
@@ -145,7 +159,7 @@ object MemoryExtractor {
 
         val text = JSONObject(response)
             .optJSONArray("candidates")?.optJSONObject(0)
-            ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)
+            ?.optJSONObject("content")?.optJSONArray(JSON_PARTS)?.optJSONObject(0)
             ?.optString("text").orEmpty()
 
         return parseResult(text)
@@ -214,37 +228,49 @@ object MemoryExtractor {
             .map { it.second.trim().replace(Regex("\\s+"), " ") }
             .filter { it.isNotBlank() }
 
-        val explicitMemories = userLines.mapNotNull { line ->
-            val match = Regex("(?i)\\bremember(?: that| this)?\\s+(.+)").find(line) ?: return@mapNotNull null
-            val text = match.groupValues[1].trim().take(400)
-            if (text.isBlank()) null else MemoryItem(
-                id = UUID.randomUUID().toString(),
-                kind = MemoryKind.FACT,
-                owner = MemoryOwner.USER,
-                text = text,
-                createdAt = endedAt,
-                updatedAt = endedAt,
-                importance = 5,
-                confidence = 1.0,
-            )
-        }
+        val explicitMemories = userLines.map { line ->
+            val text = REMEMBER_PATTERN.find(line)?.groupValues?.get(1)?.trim()?.take(400)
+            text?.takeIf { it.isNotBlank() }?.let { remembered ->
+                MemoryItem(
+                    id = UUID.randomUUID().toString(),
+                    kind = MemoryKind.FACT,
+                    owner = MemoryOwner.USER,
+                    text = remembered,
+                    createdAt = endedAt,
+                    updatedAt = endedAt,
+                    importance = 5,
+                    confidence = 1.0,
+                )
+            }
+        }.filterNotNull()
         val highlights = userLines.takeLast(3).map { it.take(180) }
         store.completeLatestCall(
-            endedAt = endedAt,
-            summary = if (highlights.isEmpty()) {
-                "Call completed. Automatic summary was unavailable."
-            } else {
-                "Call completed. Recent topics: ${highlights.joinToString(" • ")}"
-            },
-            mood = "Not analyzed",
-            highlights = highlights,
-            unresolvedTopics = emptyList(),
-            followUp = null,
-            candidateMemories = explicitMemories,
-            error = error.take(240),
-            startedAt = startedAt,
+            CompletedCall(
+                endedAt = endedAt,
+                summary = if (highlights.isEmpty()) {
+                    "Call completed. Automatic summary was unavailable."
+                } else {
+                    "Call completed. Recent topics: ${highlights.joinToString(" • ")}"
+                },
+                mood = "Not analyzed",
+                highlights = highlights,
+                unresolvedTopics = emptyList(),
+                followUp = null,
+                candidateMemories = explicitMemories,
+                error = error.take(240),
+                startedAt = startedAt,
+            ),
         )
     }
+
+    private data class ExtractionInput(
+        val apiKey: String,
+        val contactName: String,
+        val transcript: List<Pair<String, String>>,
+        val store: MemoryStore,
+        val startedAt: Long?,
+        val endedAt: Long,
+    )
 
     private data class ExtractionResult(
         val summary: String,

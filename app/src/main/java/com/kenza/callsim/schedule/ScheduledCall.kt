@@ -49,40 +49,37 @@ data class ScheduledCall(
     /** Next fire time strictly after [now], or null if the rule has no future occurrence. */
     fun nextTriggerAfter(now: Long, rand: Random = Random.Default): Long? = when (kind) {
         ScheduleKind.ONE_SHOT -> triggerAtMillis.takeIf { it > now }
+        ScheduleKind.WEEKLY -> nextWeeklyTrigger(now, rand)
+        ScheduleKind.MONTHLY -> nextMonthlyTrigger(now, rand)
+    }
 
-        ScheduleKind.WEEKLY -> {
-            if (daysOfWeek.isEmpty()) null else {
-                var out: Long? = null
-                for (offset in 0..7) {
-                    val c = Calendar.getInstance().apply {
-                        timeInMillis = now
-                        add(Calendar.DAY_OF_YEAR, offset)
-                    }
-                    if (c.get(Calendar.DAY_OF_WEEK) in daysOfWeek) {
-                        c.atMinute(pickMinute(rand))
-                        if (c.timeInMillis > now) { out = c.timeInMillis; break }
-                    }
-                }
-                out
+    private fun nextWeeklyTrigger(now: Long, rand: Random): Long? {
+        if (daysOfWeek.isEmpty()) return null
+        for (offset in 0..7) {
+            val candidate = Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_YEAR, offset)
             }
+            if (candidate.get(Calendar.DAY_OF_WEEK) !in daysOfWeek) continue
+            candidate.atMinute(pickMinute(rand))
+            if (candidate.timeInMillis > now) return candidate.timeInMillis
         }
+        return null
+    }
 
-        ScheduleKind.MONTHLY -> {
-            var out: Long? = null
-            for (offset in 0..12) {
-                val c = Calendar.getInstance().apply {
-                    timeInMillis = now
-                    set(Calendar.DAY_OF_MONTH, 1)
-                    add(Calendar.MONTH, offset)
-                }
-                if (dayOfMonth <= c.getActualMaximum(Calendar.DAY_OF_MONTH)) {
-                    c.set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    c.atMinute(pickMinute(rand))
-                    if (c.timeInMillis > now) { out = c.timeInMillis; break }
-                }
+    private fun nextMonthlyTrigger(now: Long, rand: Random): Long? {
+        for (offset in 0..12) {
+            val candidate = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.DAY_OF_MONTH, 1)
+                add(Calendar.MONTH, offset)
             }
-            out
+            if (dayOfMonth > candidate.getActualMaximum(Calendar.DAY_OF_MONTH)) continue
+            candidate.set(Calendar.DAY_OF_MONTH, dayOfMonth)
+            candidate.atMinute(pickMinute(rand))
+            if (candidate.timeInMillis > now) return candidate.timeInMillis
         }
+        return null
     }
 
     fun toJson(): JSONObject = JSONObject().apply {

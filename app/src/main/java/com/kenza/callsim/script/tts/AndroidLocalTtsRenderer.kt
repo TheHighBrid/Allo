@@ -53,14 +53,26 @@ class AndroidLocalTtsRenderer(context: Context) : TtsRenderer, TtsArtifactCleane
             created.forEach(File::delete)
             outputDir.deleteRecursively()
             throw cancelled
-        } catch (error: Throwable) {
-            created.forEach(File::delete)
-            outputDir.deleteRecursively()
-            Result.failure(error)
+        } catch (error: IllegalStateException) {
+            failRender(created, outputDir, error)
+        } catch (error: IllegalArgumentException) {
+            failRender(created, outputDir, error)
+        } catch (error: SecurityException) {
+            failRender(created, outputDir, error)
         } finally {
             runCatching { tts?.stop() }
             runCatching { tts?.shutdown() }
         }
+    }
+
+    private fun failRender(
+        created: List<File>,
+        outputDir: File,
+        error: Exception,
+    ): Result<TtsRenderResult> {
+        created.forEach(File::delete)
+        outputDir.deleteRecursively()
+        return Result.failure(error)
     }
 
     override fun cleanup(result: TtsRenderResult) {

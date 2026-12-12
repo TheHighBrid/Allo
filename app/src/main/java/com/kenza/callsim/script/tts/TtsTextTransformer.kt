@@ -22,16 +22,16 @@ object TtsTextTransformer {
         var pendingPauseMs = 0L
         val pendingPerformance = mutableListOf<String>()
 
-        scriptText.lineSequence().forEach { rawLine ->
+        for (rawLine in scriptText.lineSequence()) {
             val line = rawLine.trim()
-            if (line.isBlank()) return@forEach
+            if (line.isBlank()) continue
 
             val directionOnly = DIRECTION_ONLY.matchEntire(line)?.groupValues?.get(1)?.trim()
             if (directionOnly != null) {
                 val pause = pauseMs(directionOnly)
                 if (pause != null) pendingPauseMs += pause
                 else pendingPerformance += directionOnly
-                return@forEach
+                continue
             }
 
             var spoken = line

@@ -48,6 +48,8 @@ data class InitiativeDecision(
  * evaluations stable instead of making the phone ring because a RNG happened to
  * say yes.
  */
+// Initiative rules read one shared decision state.
+@Suppress("TooManyFunctions")
 object InitiativeEngine {
 
     private const val HOUR_MS = 3_600_000L
