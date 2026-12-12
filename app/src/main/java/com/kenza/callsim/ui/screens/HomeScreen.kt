@@ -51,17 +51,22 @@ import com.kenza.callsim.ui.components.RoundControl
 import com.kenza.callsim.ui.theme.IOSColors
 import com.kenza.callsim.ui.theme.IOSTypography
 
+/** All user actions offered by the dialer home screen. */
+data class HomeActions(
+    val onDigit: (Char) -> Unit,
+    val onDelete: () -> Unit,
+    val onCall: () -> Unit,
+    val onSimulateIncoming: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    val onOpenSchedule: () -> Unit,
+    val onOpenMemory: () -> Unit,
+    val onOpenScriptStudio: () -> Unit,
+)
+
 @Composable
 fun HomeScreen(
     state: CallUiState,
-    onDigit: (Char) -> Unit,
-    onDelete: () -> Unit,
-    onCall: () -> Unit,
-    onSimulateIncoming: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenSchedule: () -> Unit,
-    onOpenMemory: () -> Unit,
-    onOpenScriptStudio: () -> Unit,
+    actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -89,135 +94,22 @@ fun HomeScreen(
             modifier = contentModifier,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(54.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Allo",
-                    color = IOSColors.Label,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    style = IOSTypography.titleLarge
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeQuickAction(Icons.Filled.Memory, "Memory", onOpenMemory)
-                    HomeQuickAction(Icons.Filled.CalendarMonth, "Schedule", onOpenSchedule)
-                    HomeQuickAction(Icons.Filled.Settings, "Settings", onOpenSettings)
-                }
-            }
+            HomeHeader(actions)
             Spacer(Modifier.height(18.dp))
-
             ConnectionStatus(isConfigured = state.isConfigured)
-
             Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(IOSColors.SecondaryBackground)
-                    .clickable(role = Role.Button, onClick = onOpenScriptStudio)
-                    .semantics { contentDescription = "Open Script Studio" }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Edit,
-                    contentDescription = null,
-                    tint = IOSColors.Blue,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(Modifier.weight(1f)) {
-                    Text("Script Studio", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Create and edit a one-sided call script",
-                        color = IOSColors.SecondaryLabel,
-                        fontSize = 12.sp,
-                    )
-                }
-                Text("Open", color = IOSColors.Blue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-
+            ScriptStudioEntryCard(actions.onOpenScriptStudio)
             Spacer(Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = state.dialedNumber.ifEmpty { state.contactName },
-                    color = Color.White,
-                    fontSize = if (state.dialedNumber.isEmpty()) 32.sp else 40.sp,
-                    fontWeight = FontWeight.Light,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (!state.isConfigured) {
-                Text(
-                    text = "Calls use a guided demo until a voice provider is connected in Settings.",
-                    color = IOSColors.SecondaryLabel,
-                    fontSize = 12.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
-
+            DialedNumberDisplay(state)
+            if (!state.isConfigured) DemoNotice()
             Spacer(Modifier.height(8.dp))
-
             Keypad(
-                onKey = onDigit,
+                onKey = actions.onDigit,
                 keyBackground = IOSColors.KeypadBackground,
-
                 modifier = Modifier.widthIn(max = 360.dp)
             )
-
             Spacer(Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 360.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(Modifier.size(64.dp))
-
-                RoundControl(onClick = onCall, background = IOSColors.Green, size = 72) {
-                    Icon(
-                        Icons.Filled.Call,
-                        contentDescription = "Call",
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = state.dialedNumber.isNotEmpty(), onClick = onDelete),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (state.dialedNumber.isNotEmpty()) {
-                        Icon(
-                            Icons.Filled.Backspace,
-                            contentDescription = "Delete",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-            }
-
+            HomeCallRow(state, actions)
             Spacer(
                 if (isCompactHeight) {
                     Modifier.height(1.dp)
@@ -225,30 +117,156 @@ fun HomeScreen(
                     Modifier.height(1.dp).weight(1f)
                 }
             )
-
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(IOSColors.SecondaryBackground)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onSimulateIncoming
-                    )
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Filled.PhoneCallback,
-                    contentDescription = null,
-                    tint = IOSColors.Green,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.size(8.dp))
-                Text("Simulate incoming call", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
+            SimulateIncomingButton(actions.onSimulateIncoming)
             Spacer(Modifier.height(40.dp))
         }
+    }
+}
+
+@Composable
+private fun HomeHeader(actions: HomeActions) {
+    Spacer(Modifier.height(54.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Allo",
+            color = IOSColors.Label,
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            style = IOSTypography.titleLarge
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HomeQuickAction(Icons.Filled.Memory, "Memory", actions.onOpenMemory)
+            HomeQuickAction(Icons.Filled.CalendarMonth, "Schedule", actions.onOpenSchedule)
+            HomeQuickAction(Icons.Filled.Settings, "Settings", actions.onOpenSettings)
+        }
+    }
+}
+
+@Composable
+private fun ScriptStudioEntryCard(onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(IOSColors.SecondaryBackground)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { contentDescription = "Open Script Studio" }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Edit,
+            contentDescription = null,
+            tint = IOSColors.Blue,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text("Script Studio", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Create and edit a one-sided call script",
+                color = IOSColors.SecondaryLabel,
+                fontSize = 12.sp,
+            )
+        }
+        Text("Open", color = IOSColors.Blue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun DialedNumberDisplay(state: CallUiState) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = state.dialedNumber.ifEmpty { state.contactName },
+            color = Color.White,
+            fontSize = if (state.dialedNumber.isEmpty()) 32.sp else 40.sp,
+            fontWeight = FontWeight.Light,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DemoNotice() {
+    Text(
+        text = "Calls use a guided demo until a voice provider is connected in Settings.",
+        color = IOSColors.SecondaryLabel,
+        fontSize = 12.sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun HomeCallRow(state: CallUiState, actions: HomeActions) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(Modifier.size(64.dp))
+        RoundControl(onClick = actions.onCall, background = IOSColors.Green, size = 72) {
+            Icon(
+                Icons.Filled.Call,
+                contentDescription = "Call",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .clickable(enabled = state.dialedNumber.isNotEmpty(), onClick = actions.onDelete),
+            contentAlignment = Alignment.Center
+        ) {
+            if (state.dialedNumber.isNotEmpty()) {
+                Icon(
+                    Icons.Filled.Backspace,
+                    contentDescription = "Delete",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimulateIncomingButton(onSimulateIncoming: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(IOSColors.SecondaryBackground)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSimulateIncoming
+            )
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Filled.PhoneCallback,
+            contentDescription = null,
+            tint = IOSColors.Green,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.size(8.dp))
+        Text("Simulate incoming call", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 

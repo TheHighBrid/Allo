@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
  * Provides contact photo lookup from Android contacts and generates
  * iOS-style initial avatars when no photo is available.
  */
+// Contact lookup and avatar fallback share one cache and permission boundary.
+@Suppress("TooManyFunctions")
 class ContactPhotoManager(
     private val context: Context,
 ) {

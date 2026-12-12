@@ -6,6 +6,10 @@ import org.junit.Test
 
 class MemorySerializationTest {
 
+    private companion object {
+        const val CALL_ID = "call-1"
+    }
+
     @Test
     fun `memory snapshot round trip preserves durable and pending metadata`() {
         val durable = MemoryItem(
@@ -20,7 +24,7 @@ class MemorySerializationTest {
             dueAt = 9_000L,
             done = false,
             pinned = true,
-            sourceCallId = "call-1",
+            sourceCallId = CALL_ID,
         )
         val candidate = MemoryItem(
             id = "candidate-1",
@@ -31,10 +35,10 @@ class MemorySerializationTest {
             updatedAt = 3_000L,
             importance = 4,
             confidence = 0.78,
-            sourceCallId = "call-1",
+            sourceCallId = CALL_ID,
         )
         val call = CallSummary(
-            id = "call-1",
+            id = CALL_ID,
             startedAt = 4_000L,
             endedAt = 64_000L,
             summary = "They planned a Montreal weekend and talked about dinner.",

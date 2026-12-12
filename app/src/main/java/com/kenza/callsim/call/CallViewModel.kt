@@ -18,6 +18,8 @@ import com.kenza.callsim.schedule.ScheduledCallRuntime
 import com.kenza.callsim.voice.AudioRoutePolicy
 import com.kenza.callsim.voice.ConversationFlowTracker
 import com.kenza.callsim.voice.ElevenLabsProvider
+import com.kenza.callsim.voice.FlowCompletion
+import com.kenza.callsim.voice.GeminiLiveConfig
 import com.kenza.callsim.voice.GeminiLiveProvider
 import com.kenza.callsim.voice.LiveTurnTelemetry
 import com.kenza.callsim.voice.LocalSpeechEnergyTracker
@@ -34,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+// Call orchestration exposes one action per user-visible call control; splitting would duplicate session ownership.
+@Suppress("TooManyFunctions")
 class CallViewModel(app: Application) : AndroidViewModel(app) {
 
     private val config = ConfigRepository(app)
@@ -372,15 +376,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
                 } else null
                 
                 telemetry.completeWithFlow(
-                    route = route,
-                    sessionAgeMs = sessionAgeMs,
-                    conversationPhase = flowBeforeCompletion.phase.name,
-                    isBargeInTurn = bargeIn,
-                    userSpeechDurationMs = userSpeechDuration,
-                    agentSpeechDurationMs = agentSpeechDuration,
-                    turnGapMs = if (userSpeechEndedMs > 0L && lastAgentSpeechStartMs >= userSpeechEndedMs) {
-                        lastAgentSpeechStartMs - userSpeechEndedMs
-                    } else null
+                    FlowCompletion(
+                        route = route,
+                        sessionAgeMs = sessionAgeMs,
+                        conversationPhase = flowBeforeCompletion.phase.name,
+                        isBargeInTurn = bargeIn,
+                        userSpeechDurationMs = userSpeechDuration,
+                        agentSpeechDurationMs = agentSpeechDuration,
+                        turnGapMs = if (userSpeechEndedMs > 0L && lastAgentSpeechStartMs >= userSpeechEndedMs) {
+                            lastAgentSpeechStartMs - userSpeechEndedMs
+                        } else null,
+                    ),
                 )
                 
                 director.onTurnComplete(sessionAgeMs, userSpeechDuration, agentSpeechDuration)
@@ -406,14 +412,17 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         val initiativeContext = initiativePrompt(now)
         return when (config.provider) {
             ProviderType.GEMINI -> GeminiLiveProvider(
-                apiKey = config.geminiApiKey,
-                model = config.geminiModel,
-                voiceName = config.geminiVoice,
-                systemPrompt = config.personaPrompt + KenzaVoiceStyle.forGemini() +
-                    KenzaVoiceStyle.CONVERSATIONAL_AGENCY + director.prompt() + memoryContext + initiativeContext + reconnectContext(),
+                config = GeminiLiveConfig(
+                    apiKey = config.geminiApiKey,
+                    model = config.geminiModel,
+                    voiceName = config.geminiVoice,
+                    systemPrompt = config.personaPrompt + KenzaVoiceStyle.forGemini() +
+                        KenzaVoiceStyle.CONVERSATIONAL_AGENCY + director.prompt() + memoryContext +
+                        initiativeContext + reconnectContext(),
+                    tokenBrokerUrl = config.geminiTokenBrokerUrl,
+                    adaptiveTurns = config.adaptiveTurns,
+                ),
                 listener = listener,
-                tokenBrokerUrl = config.geminiTokenBrokerUrl,
-                adaptiveTurns = config.adaptiveTurns,
             )
             ProviderType.ELEVENLABS -> {
                 val (aid, key) = elevenCreds.getOrElse(credIndex) { config.agentId to config.apiKey }
@@ -541,8 +550,13 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
         transcript.clear()
         if (callStartedAt > 0L && completedTranscript.size >= 2) {
             memory.recordCall(callStartedAt)
-            MemoryExtractor.extract(getApplication<Application>(), config.geminiApiKey, config.contactName,
-                completedTranscript, memory, callStartedAt)
+            MemoryExtractor.extract(
+                apiKey = config.geminiApiKey,
+                contactName = config.contactName,
+                transcript = completedTranscript,
+                store = memory,
+                startedAt = callStartedAt,
+            )
         }
         callStartedAt = 0L
         speechEnergy.reset()
@@ -616,8 +630,11 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(1000)
                 _state.update { s ->
-                    if (s.phase != CallPhase.ACTIVE) return@update s
-                    s.copy(callDurationSec = s.callDurationSec + 1)
+                    if (s.phase == CallPhase.ACTIVE) {
+                        s.copy(callDurationSec = s.callDurationSec + 1)
+                    } else {
+                        s
+                    }
                 }
             }
         }

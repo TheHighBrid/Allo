@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * When the proximity sensor detects a close object (like a user's face), the screen
  * can be turned off to save battery and prevent accidental touches.
  */
+// Sensor lifecycle and screen flags must be released as one unit.
+@Suppress("TooManyFunctions")
 class ProximitySensorManager(
     private val context: Context,
     private val window: Window? = null,
@@ -198,7 +200,9 @@ class ProximitySensorManager(
             }
             
             Log.i(TAG, "Screen turned off due to proximity")
-        } catch (e: Exception) {
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Failed to turn screen off", e)
+        } catch (e: IllegalArgumentException) {
             Log.e(TAG, "Failed to turn screen off", e)
         }
     }
@@ -217,7 +221,9 @@ class ProximitySensorManager(
             
             wasScreenOn = true
             Log.i(TAG, "Screen restored")
-        } catch (e: Exception) {
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Failed to restore screen state", e)
+        } catch (e: IllegalArgumentException) {
             Log.e(TAG, "Failed to restore screen state", e)
         }
     }

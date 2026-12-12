@@ -46,15 +46,17 @@ import com.kenza.callsim.ui.components.RoundControl
 import com.kenza.callsim.ui.theme.IOSColors
 import com.kenza.callsim.ui.theme.IOSTypography
 
+/** All user actions surfaced by the active-call screen. */
+data class InCallActions(
+    val onToggleMute: () -> Unit,
+    val onToggleSpeaker: () -> Unit,
+    val onToggleKeypad: () -> Unit,
+    val onKeypadKey: (Char) -> Unit,
+    val onEndCall: () -> Unit,
+)
+
 @Composable
-fun InCallScreen(
-    state: CallUiState,
-    onToggleMute: () -> Unit,
-    onToggleSpeaker: () -> Unit,
-    onToggleKeypad: () -> Unit,
-    onKeypadKey: (Char) -> Unit,
-    onEndCall: () -> Unit,
-) {
+fun InCallScreen(state: CallUiState, actions: InCallActions) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -67,92 +69,104 @@ fun InCallScreen(
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(52.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                "Allo", 
-                color = IOSColors.TertiaryLabel, 
-                fontSize = 15.sp, 
-                fontWeight = FontWeight.Medium,
-                style = IOSTypography.bodyMedium
-            )
-        }
-        Spacer(Modifier.height(28.dp))
-        Avatar(name = state.contactName, size = 112)
-        Spacer(Modifier.height(18.dp))
-        Text(
-            state.contactName,
-            color = IOSColors.Label,
-            fontSize = 36.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.6).sp,
-            style = IOSTypography.headlineSmall
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            statusLine(state), 
-            color = IOSColors.SecondaryLabel, 
-            fontSize = 17.sp,
-            style = IOSTypography.bodyLarge
-        )
-
-        if (state.phase == CallPhase.ACTIVE) {
-            Spacer(Modifier.height(10.dp))
-            ConnectionPill(connected = state.micStreaming && !state.reconnecting, muted = state.isMuted, reconnecting = state.reconnecting)
-        }
-
-        if (state.lastAgentText.isNotEmpty() && state.phase == CallPhase.ACTIVE) {
-            Spacer(Modifier.height(18.dp))
-            Surface(
-                color = Color.White.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.widthIn(max = 340.dp),
-            ) {
-                Text(
-                    text = state.lastAgentText,
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                )
-            }
-        }
-
+        CallIdentityHeader(state)
+        AgentTranscriptBubble(state)
         Spacer(Modifier.weight(1f))
-
-        if (state.isKeypadVisible) {
-            Keypad(
-                onKey = onKeypadKey,
-                keyBackground = IOSColors.KeypadBackground.copy(alpha = 0.82f),
-                modifier = Modifier.widthIn(max = 340.dp)
-            )
-            Spacer(Modifier.height(24.dp))
-            Text(
-                "Hide",
-                color = Color.White,
-                fontSize = 17.sp,
-                modifier = Modifier.padding(8.dp).clickableText(onToggleKeypad)
-            )
-        } else {
-            ControlGrid(
-                state = state,
-                onToggleMute = onToggleMute,
-                onToggleSpeaker = onToggleSpeaker,
-                onToggleKeypad = onToggleKeypad
-            )
-        }
-
+        CallControlArea(state, actions)
         Spacer(Modifier.height(28.dp))
-
-        RoundControl(onClick = onEndCall, background = IOSColors.Red, size = 80) {
+        RoundControl(onClick = actions.onEndCall, background = IOSColors.Red, size = 80) {
             Icon(Icons.Filled.CallEnd, contentDescription = "End call", tint = Color.White, modifier = Modifier.size(36.dp))
         }
         Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun CallIdentityHeader(state: CallUiState) {
+    Spacer(Modifier.height(52.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "Allo",
+            color = IOSColors.TertiaryLabel,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            style = IOSTypography.bodyMedium
+        )
+    }
+    Spacer(Modifier.height(28.dp))
+    Avatar(name = state.contactName, size = 112)
+    Spacer(Modifier.height(18.dp))
+    Text(
+        state.contactName,
+        color = IOSColors.Label,
+        fontSize = 36.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.6).sp,
+        style = IOSTypography.headlineSmall
+    )
+    Spacer(Modifier.height(6.dp))
+    Text(
+        statusLine(state),
+        color = IOSColors.SecondaryLabel,
+        fontSize = 17.sp,
+        style = IOSTypography.bodyLarge
+    )
+    if (state.phase == CallPhase.ACTIVE) {
+        Spacer(Modifier.height(10.dp))
+        ConnectionPill(
+            connected = state.micStreaming && !state.reconnecting,
+            muted = state.isMuted,
+            reconnecting = state.reconnecting,
+        )
+    }
+}
+
+@Composable
+private fun AgentTranscriptBubble(state: CallUiState) {
+    if (state.lastAgentText.isEmpty() || state.phase != CallPhase.ACTIVE) return
+    Spacer(Modifier.height(18.dp))
+    Surface(
+        color = Color.White.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.widthIn(max = 340.dp),
+    ) {
+        Text(
+            text = state.lastAgentText,
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun CallControlArea(state: CallUiState, actions: InCallActions) {
+    if (state.isKeypadVisible) {
+        Keypad(
+            onKey = actions.onKeypadKey,
+            keyBackground = IOSColors.KeypadBackground.copy(alpha = 0.82f),
+            modifier = Modifier.widthIn(max = 340.dp)
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Hide",
+            color = Color.White,
+            fontSize = 17.sp,
+            modifier = Modifier.padding(8.dp).clickableText(actions.onToggleKeypad)
+        )
+    } else {
+        ControlGrid(
+            state = state,
+            onToggleMute = actions.onToggleMute,
+            onToggleSpeaker = actions.onToggleSpeaker,
+            onToggleKeypad = actions.onToggleKeypad
+        )
     }
 }
 

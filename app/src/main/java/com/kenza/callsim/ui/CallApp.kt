@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kenza.callsim.call.CallPhase
 import com.kenza.callsim.call.CallViewModel
+import com.kenza.callsim.ui.screens.HomeActions
 import com.kenza.callsim.ui.screens.HomeScreen
+import com.kenza.callsim.ui.screens.InCallActions
 import com.kenza.callsim.ui.screens.InCallScreen
 import com.kenza.callsim.ui.screens.IncomingCallBanner
 import com.kenza.callsim.ui.screens.IncomingCallScreen
@@ -55,6 +57,29 @@ import com.kenza.callsim.ui.screens.ScriptStudioHubScreen
 import com.kenza.callsim.ui.screens.SettingsScreen
 import com.kenza.callsim.ui.screens.VoiceLabScreen
 import com.kenza.callsim.ui.theme.IOSColors
+
+/** Bundles navigation state with the reducer so screens can request destination changes. */
+private class NavigationSession(
+    val navigation: AppNavigationState,
+    val onIntent: (NavigationIntent) -> Unit,
+)
+
+/** Host-level callbacks that are not provided by the view model. */
+private data class CallAppHooks(
+    val onSimulateIncoming: () -> Unit,
+    val onCallFinished: () -> Unit,
+    val onNeedMicPermission: () -> Unit,
+)
+
+/** Actions available inside the tab shell. */
+data class TopLevelActions(
+    val onDigit: (Char) -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onCall: () -> Unit = {},
+    val onSimulateIncoming: () -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onOpenScriptStudio: () -> Unit = {},
+)
 
 @Composable
 fun CallApp(
@@ -67,41 +92,68 @@ fun CallApp(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var navigation by remember { mutableStateOf(AppNavigationState()) }
     var showConsent by remember { mutableStateOf(!viewModel.isConsentAccepted()) }
+    val session = NavigationSession(navigation) { navigation = reduceNavigation(navigation, it) }
+    val hooks = CallAppHooks(onSimulateIncoming, onCallFinished, onNeedMicPermission)
 
     LaunchedEffect(state.errorMessage) {
         if (state.errorMessage == CallViewModel.NEED_MIC) onNeedMicPermission()
     }
 
     if (navigation.voiceLabPresented) {
-        VoiceLabScreen(
-            currentVoiceId = viewModel.currentSettings().geminiVoice,
-            onApplyVoice = { voice ->
-                val current = viewModel.currentSettings()
-                viewModel.saveSettings(current.copy(geminiVoice = voice))
-            },
-            onClose = { navigation = reduceNavigation(navigation, NavigationIntent.DismissVoiceLab) },
-        )
+        VoiceLabOverlay(viewModel, session)
         return
     }
-
     if (navigation.settingsPresented) {
-        SettingsScreen(
-            initial = viewModel.currentSettings(),
-            voiceId = viewModel.voiceId(),
-            onSave = viewModel::saveSettings,
-            onBack = { navigation = reduceNavigation(navigation, NavigationIntent.DismissSettings) },
-            onOpenVoiceLab = { navigation = reduceNavigation(navigation, NavigationIntent.PresentVoiceLab) },
-        )
+        SettingsOverlay(viewModel, session)
         return
     }
-
     if (navigation.scriptStudioPresented) {
-        ScriptStudioHubScreen(
-            onBack = { navigation = reduceNavigation(navigation, NavigationIntent.DismissScriptStudio) },
-        )
+        ScriptStudioOverlay(session)
         return
     }
 
+    CallPhaseHost(state, session, viewModel, hooks, incomingCallPresentation)
+    CallAppDialogs(state, viewModel, showConsent) { showConsent = false }
+}
+
+@Composable
+private fun VoiceLabOverlay(viewModel: CallViewModel, session: NavigationSession) {
+    VoiceLabScreen(
+        currentVoiceId = viewModel.currentSettings().geminiVoice,
+        onApplyVoice = { voice ->
+            val current = viewModel.currentSettings()
+            viewModel.saveSettings(current.copy(geminiVoice = voice))
+        },
+        onClose = { session.onIntent(NavigationIntent.DismissVoiceLab) },
+    )
+}
+
+@Composable
+private fun SettingsOverlay(viewModel: CallViewModel, session: NavigationSession) {
+    SettingsScreen(
+        initial = viewModel.currentSettings(),
+        voiceId = viewModel.voiceId(),
+        onSave = viewModel::saveSettings,
+        onBack = { session.onIntent(NavigationIntent.DismissSettings) },
+        onOpenVoiceLab = { session.onIntent(NavigationIntent.PresentVoiceLab) },
+    )
+}
+
+@Composable
+private fun ScriptStudioOverlay(session: NavigationSession) {
+    ScriptStudioHubScreen(
+        onBack = { session.onIntent(NavigationIntent.DismissScriptStudio) },
+    )
+}
+
+@Composable
+private fun CallPhaseHost(
+    state: com.kenza.callsim.call.CallUiState,
+    session: NavigationSession,
+    viewModel: CallViewModel,
+    hooks: CallAppHooks,
+    incomingCallPresentation: IncomingCallPresentation,
+) {
     AnimatedContent(
         targetState = state.phase,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -109,71 +161,94 @@ fun CallApp(
     ) { phase ->
         when (phase) {
             CallPhase.IDLE -> TopLevelTabs(
-                selectedTab = navigation.selectedTab,
-                onSelectTab = { navigation = reduceNavigation(navigation, NavigationIntent.SelectTab(it)) },
+                selectedTab = session.navigation.selectedTab,
+                onSelectTab = { session.onIntent(NavigationIntent.SelectTab(it)) },
                 state = state,
-                onDigit = viewModel::appendDigit,
-                onDelete = viewModel::deleteDigit,
-                onCall = viewModel::placeCall,
-                onSimulateIncoming = onSimulateIncoming,
-                onOpenSettings = { navigation = reduceNavigation(navigation, NavigationIntent.PresentSettings) },
-                onOpenScriptStudio = { navigation = reduceNavigation(navigation, NavigationIntent.PresentScriptStudio) },
+                actions = TopLevelActions(
+                    onDigit = viewModel::appendDigit,
+                    onDelete = viewModel::deleteDigit,
+                    onCall = viewModel::placeCall,
+                    onSimulateIncoming = hooks.onSimulateIncoming,
+                    onOpenSettings = { session.onIntent(NavigationIntent.PresentSettings) },
+                    onOpenScriptStudio = { session.onIntent(NavigationIntent.PresentScriptStudio) },
+                ),
             )
 
-            CallPhase.INCOMING -> when (incomingCallPresentation) {
-                IncomingCallPresentation.LOCKED_FULL_SCREEN -> IncomingCallScreen(
-                    state = state,
-                    onAccept = viewModel::answerIncoming,
-                    onDecline = {
-                        viewModel.declineIncoming()
-                        onCallFinished()
-                    },
-                )
-
-                IncomingCallPresentation.UNLOCKED_BANNER -> Box(Modifier.fillMaxSize()) {
-                    TopLevelTabs(
-                        selectedTab = navigation.selectedTab,
-                        onSelectTab = {},
-                        state = state,
-                        onDigit = {},
-                        onDelete = {},
-                        onCall = {},
-                        onSimulateIncoming = {},
-                        onOpenSettings = {},
-                        onOpenScriptStudio = {},
-                        interactive = false,
-                    )
-                    IncomingCallBanner(
-                        state = state,
-                        onAccept = viewModel::answerIncoming,
-                        onDecline = viewModel::declineIncoming,
-                    )
-                }
-            }
+            CallPhase.INCOMING -> IncomingPresentationHost(
+                state = state,
+                session = session,
+                viewModel = viewModel,
+                incomingCallPresentation = incomingCallPresentation,
+                onCallFinished = hooks.onCallFinished,
+            )
 
             else -> InCallScreen(
                 state = state,
-                onToggleMute = viewModel::toggleMute,
-                onToggleSpeaker = viewModel::toggleSpeaker,
-                onToggleKeypad = viewModel::toggleKeypad,
-                onKeypadKey = viewModel::pressKeypadKey,
-                onEndCall = {
-                    viewModel.endCall()
-                    onCallFinished()
-                },
+                actions = InCallActions(
+                    onToggleMute = viewModel::toggleMute,
+                    onToggleSpeaker = viewModel::toggleSpeaker,
+                    onToggleKeypad = viewModel::toggleKeypad,
+                    onKeypadKey = viewModel::pressKeypadKey,
+                    onEndCall = {
+                        viewModel.endCall()
+                        hooks.onCallFinished()
+                    },
+                ),
             )
         }
     }
+}
 
+@Composable
+private fun IncomingPresentationHost(
+    state: com.kenza.callsim.call.CallUiState,
+    session: NavigationSession,
+    viewModel: CallViewModel,
+    incomingCallPresentation: IncomingCallPresentation,
+    onCallFinished: () -> Unit,
+) {
+    when (incomingCallPresentation) {
+        IncomingCallPresentation.LOCKED_FULL_SCREEN -> IncomingCallScreen(
+            state = state,
+            onAccept = viewModel::answerIncoming,
+            onDecline = {
+                viewModel.declineIncoming()
+                onCallFinished()
+            },
+        )
+
+        IncomingCallPresentation.UNLOCKED_BANNER -> Box(Modifier.fillMaxSize()) {
+            TopLevelTabs(
+                selectedTab = session.navigation.selectedTab,
+                onSelectTab = {},
+                state = state,
+                actions = TopLevelActions(),
+                interactive = false,
+            )
+            IncomingCallBanner(
+                state = state,
+                onAccept = viewModel::answerIncoming,
+                onDecline = viewModel::declineIncoming,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CallAppDialogs(
+    state: com.kenza.callsim.call.CallUiState,
+    viewModel: CallViewModel,
+    showConsent: Boolean,
+    onConsentAccepted: () -> Unit,
+) {
     if (showConsent) {
         ConsentDialog(
             onAccept = {
                 viewModel.acceptConsent()
-                showConsent = false
+                onConsentAccepted()
             },
         )
     }
-
     val err = state.errorMessage
     val isRealError = err != null &&
         err != CallViewModel.NEED_MIC &&
@@ -193,12 +268,7 @@ private fun TopLevelTabs(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     state: com.kenza.callsim.call.CallUiState,
-    onDigit: (Char) -> Unit,
-    onDelete: () -> Unit,
-    onCall: () -> Unit,
-    onSimulateIncoming: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenScriptStudio: () -> Unit,
+    actions: TopLevelActions,
     interactive: Boolean = true,
 ) {
     Column(Modifier.fillMaxSize().background(IOSColors.GroupedBackground)) {
@@ -211,14 +281,16 @@ private fun TopLevelTabs(
                 when (tab) {
                     AppTab.CALL -> HomeScreen(
                         state = state,
-                        onDigit = onDigit,
-                        onDelete = onDelete,
-                        onCall = onCall,
-                        onSimulateIncoming = onSimulateIncoming,
-                        onOpenSettings = onOpenSettings,
-                        onOpenSchedule = { onSelectTab(AppTab.SCHEDULE) },
-                        onOpenMemory = { onSelectTab(AppTab.MEMORY) },
-                        onOpenScriptStudio = onOpenScriptStudio,
+                        actions = HomeActions(
+                            onDigit = actions.onDigit,
+                            onDelete = actions.onDelete,
+                            onCall = actions.onCall,
+                            onSimulateIncoming = actions.onSimulateIncoming,
+                            onOpenSettings = actions.onOpenSettings,
+                            onOpenSchedule = { onSelectTab(AppTab.SCHEDULE) },
+                            onOpenMemory = { onSelectTab(AppTab.MEMORY) },
+                            onOpenScriptStudio = actions.onOpenScriptStudio,
+                        ),
                         modifier = Modifier,
                     )
                     AppTab.SCHEDULE -> ScheduleScreen()

@@ -10,11 +10,31 @@ import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.max
 
+/** Everything a finished call contributes to durable history, in one transfer object. */
+data class CompletedCall(
+    val endedAt: Long,
+    val summary: String,
+    val mood: String,
+    val highlights: List<String>,
+    val unresolvedTopics: List<String>,
+    val followUp: String?,
+    val memoryIds: List<String> = emptyList(),
+    val candidateMemories: List<MemoryItem> = emptyList(),
+    val error: String? = null,
+    val startedAt: Long? = null,
+    val followUpNotBefore: Long? = null,
+)
+
 /**
  * Encrypted app-local memory store. It preserves durable memories, compact
  * post-call summaries, editable profiles, plans and unresolved topics. Raw call
  * transcripts are intentionally not persisted.
+ *
+ * The class is deliberately a single storage facade: every method maps to one reviewable
+ * user capability (add, correct, pin, delete, approve, reject) over the same encrypted
+ * snapshot, so splitting it would scatter one consistency boundary across types.
  */
+@Suppress("TooManyFunctions")
 class MemoryStore(context: Context) {
 
     private val appContext = context.applicationContext
@@ -172,39 +192,30 @@ class MemoryStore(context: Context) {
     }
 
     @Synchronized
-    fun completeLatestCall(
-        endedAt: Long,
-        summary: String,
-        mood: String,
-        highlights: List<String>,
-        unresolvedTopics: List<String>,
-        followUp: String?,
-        memoryIds: List<String> = emptyList(),
-        candidateMemories: List<MemoryItem> = emptyList(),
-        error: String? = null,
-        startedAt: Long? = null,
-        followUpNotBefore: Long? = null,
-    ) {
+    fun completeLatestCall(completed: CompletedCall) {
         val state = readState()
-        val index = state.calls.indexOfLast { it.processing && (startedAt == null || it.startedAt == startedAt) }
+        val index = state.calls.indexOfLast {
+            it.processing && (completed.startedAt == null || it.startedAt == completed.startedAt)
+        }
         if (index < 0) return
         val calls = state.calls.toMutableList()
         val old = calls[index]
         calls[index] = old.copy(
-            endedAt = endedAt,
-            summary = summary.trim().take(1600),
-            mood = mood.trim().take(120),
-            highlights = highlights.cleanMemoryList(8),
-            unresolvedTopics = unresolvedTopics.cleanMemoryList(8),
-            followUp = followUp?.trim()?.take(500),
-            followUpNotBefore = followUpNotBefore?.takeIf { !followUp.isNullOrBlank() },
-            memoryIds = memoryIds.distinct(),
-            candidateMemories = candidateMemories
+            endedAt = completed.endedAt,
+            summary = completed.summary.trim().take(1600),
+            mood = completed.mood.trim().take(120),
+            highlights = completed.highlights.cleanMemoryList(8),
+            unresolvedTopics = completed.unresolvedTopics.cleanMemoryList(8),
+            followUp = completed.followUp?.trim()?.take(500),
+            followUpNotBefore = completed.followUpNotBefore
+                ?.takeIf { !completed.followUp.isNullOrBlank() },
+            memoryIds = completed.memoryIds.distinct(),
+            candidateMemories = completed.candidateMemories
                 .map { it.copy(sourceCallId = old.id) }
                 .distinctBy { MemoryPolicy.normalize(it.text) }
                 .take(MAX_CANDIDATE_MEMORIES),
             processing = false,
-            processingError = error,
+            processingError = completed.error,
         )
         writeState(state.copy(calls = calls.sortedBy { it.startedAt }.takeLast(MAX_CALLS)))
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kenza.callsim.call.CallUiState
@@ -91,51 +93,57 @@ fun IncomingCallScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(52.dp))
-
-            Text(
-                text = "Incoming call",
-                color = Color.White.copy(alpha = 0.68f),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = state.contactName,
-                color = Color.White,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.8).sp,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(22.dp))
-            Avatar(name = state.contactName, size = 116)
-
+            IncomingCallHeader(state)
             Spacer(Modifier.weight(1f))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 300.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                GlassShortcut(
-                    label = "Message",
-                    icon = Icons.Filled.Message,
-                    onClick = null
-                )
-                GlassShortcut(
-                    label = "Voicemail",
-                    icon = Icons.Filled.Voicemail,
-                    onClick = onDecline
-                )
-            }
-
+            IncomingCallShortcuts(onDecline)
             Spacer(Modifier.height(32.dp))
             SlideToAnswer(onAccept = onAccept)
             Spacer(Modifier.height(18.dp))
         }
+    }
+}
+
+@Composable
+private fun IncomingCallHeader(state: CallUiState) {
+    Spacer(Modifier.height(52.dp))
+    Text(
+        text = "Incoming call",
+        color = Color.White.copy(alpha = 0.68f),
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Medium
+    )
+    Spacer(Modifier.height(3.dp))
+    Text(
+        text = state.contactName,
+        color = Color.White,
+        fontSize = 40.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.8).sp,
+        maxLines = 1
+    )
+    Spacer(Modifier.height(22.dp))
+    Avatar(name = state.contactName, size = 116)
+}
+
+@Composable
+private fun IncomingCallShortcuts(onDecline: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 300.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        GlassShortcut(
+            label = "Message",
+            icon = Icons.Filled.Message,
+            onClick = null
+        )
+        GlassShortcut(
+            label = "Voicemail",
+            icon = Icons.Filled.Voicemail,
+            onClick = onDecline
+        )
     }
 }
 
@@ -252,16 +260,7 @@ private fun SlideToAnswer(onAccept: () -> Unit) {
                         dragOffsetPx = maxDragPx
                         onAccept()
                     } else {
-                        animate(
-                            initialValue = dragOffsetPx,
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) { value, _ ->
-                            dragOffsetPx = value
-                        }
+                        settleDrag(dragOffsetPx) { dragOffsetPx = it }
                     }
                 }
             ),
@@ -274,30 +273,45 @@ private fun SlideToAnswer(onAccept: () -> Unit) {
             fontWeight = FontWeight.Normal,
             modifier = Modifier.alpha(1f - progress * 0.78f)
         )
-
-        Box(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = (insetPx + dragOffsetPx).roundToInt(),
-                        y = 0
-                    )
-                }
-                .align(Alignment.CenterStart)
-                .size(knobSize)
-                .shadow(8.dp, CircleShape, clip = false)
-                .clip(CircleShape)
-                .background(Color(0xFFF8F8F8)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Call,
-                contentDescription = "Slide to answer",
-                tint = IOSColors.Green,
-                modifier = Modifier.size(29.dp)
-            )
-        }
+        AnswerKnob(insetPx = insetPx, dragOffsetPx = dragOffsetPx, knobSize = knobSize)
     }
+}
+
+@Composable
+private fun BoxScope.AnswerKnob(insetPx: Float, dragOffsetPx: Float, knobSize: Dp) {
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (insetPx + dragOffsetPx).roundToInt(),
+                    y = 0
+                )
+            }
+            .align(Alignment.CenterStart)
+            .size(knobSize)
+            .shadow(8.dp, CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(Color(0xFFF8F8F8)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Call,
+            contentDescription = "Slide to answer",
+            tint = IOSColors.Green,
+            modifier = Modifier.size(29.dp)
+        )
+    }
+}
+
+private suspend fun settleDrag(from: Float, onPosition: (Float) -> Unit) {
+    animate(
+        initialValue = from,
+        targetValue = 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        )
+    ) { value, _ -> onPosition(value) }
 }
 
 @Composable
