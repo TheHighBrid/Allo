@@ -34,7 +34,9 @@ interface VoiceProvider {
     /** Signal an intentional microphone pause (mute), never a normal VAD turn. */
     fun endAudioStream() {}
 
-    interface Listener {
+// Provider callbacks are one fixed contract implemented by every voice engine.
+@Suppress("TooManyFunctions")
+interface Listener {
         /** Socket open; handshake in progress. */
         fun onConnected()
         /** A temporary socket replacement; retain the current call UI and timer. */

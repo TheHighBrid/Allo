@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kenza.callsim.config.ConfigRepository
+import com.kenza.callsim.memory.ContextRequest
+import com.kenza.callsim.memory.KenzaContext
 import com.kenza.callsim.memory.KenzaContextAssembler
 import com.kenza.callsim.memory.MemoryItem
 import com.kenza.callsim.memory.MemoryPolicy
@@ -50,9 +52,11 @@ import com.kenza.callsim.memory.MemoryStore
 import com.kenza.callsim.script.DemoScriptGenerator
 import com.kenza.callsim.script.GeminiScriptGenerator
 import com.kenza.callsim.script.IntensityLevel
+import com.kenza.callsim.script.ScriptGeneration
 import com.kenza.callsim.script.ScriptGenerationSource
 import com.kenza.callsim.script.ScriptGenerationUiState
 import com.kenza.callsim.script.ScriptMode
+import com.kenza.callsim.script.ScriptRequest
 import com.kenza.callsim.script.ScriptRequestValidator
 import com.kenza.callsim.script.ScriptStudioDraft
 import com.kenza.callsim.script.ScriptStudioDraftStore
@@ -60,9 +64,11 @@ import com.kenza.callsim.script.ScriptStudioEditorState
 import com.kenza.callsim.script.ScriptTextExport
 import com.kenza.callsim.ui.theme.IOSColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Editable Script Studio workspace with structured request controls and local draft persistence. */
 /** Editable Script Studio workspace with structured request controls and local draft persistence. */
 @Composable
 fun ScriptStudioScreen(
@@ -74,38 +80,67 @@ fun ScriptStudioScreen(
     val configRepository = remember { ConfigRepository(context) }
     val memoryStore = remember { MemoryStore(context) }
     val restoredDraft = remember(draftStore) { draftStore.load() }
-    val clipboard = remember(context) {
-        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    }
     val availableMemories = remember(memoryStore) {
         val now = System.currentTimeMillis()
         memoryStore.snapshot().items
             .sortedByDescending { MemoryPolicy.score(it, now) }
             .take(24)
     }
-
-    var requestedMinutesText by remember { mutableStateOf(restoredDraft?.requestedMinutes?.toString() ?: "10") }
-    var mode by remember { mutableStateOf(restoredDraft?.mode ?: ScriptMode.CASUAL_DAILY) }
-    var language by remember { mutableStateOf(restoredDraft?.language ?: "English") }
-    var callReason by remember { mutableStateOf(restoredDraft?.callReason.orEmpty()) }
-    var mood by remember { mutableStateOf(restoredDraft?.mood.orEmpty()) }
-    var topicsText by remember { mutableStateOf(restoredDraft?.topicsText.orEmpty()) }
-    var selectedMemoryIds by remember { mutableStateOf(restoredDraft?.selectedMemoryIds?.toSet().orEmpty()) }
-    var affection by remember { mutableStateOf(restoredDraft?.affection ?: IntensityLevel.MODERATE) }
-    var humor by remember { mutableStateOf(restoredDraft?.humor ?: IntensityLevel.MODERATE) }
-    var flirtation by remember { mutableStateOf(restoredDraft?.flirtation ?: IntensityLevel.LOW) }
-    var boundariesText by remember { mutableStateOf(restoredDraft?.boundariesText.orEmpty()) }
-    var endingStyle by remember { mutableStateOf(restoredDraft?.endingStyle.orEmpty()) }
-    var scriptText by remember { mutableStateOf(restoredDraft?.scriptText.orEmpty()) }
-    var generatedTitle by remember { mutableStateOf(restoredDraft?.generatedTitle) }
-    var memoryIdsUsed by remember { mutableStateOf(restoredDraft?.memoryIdsUsed.orEmpty()) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var generationState by remember { mutableStateOf(ScriptGenerationUiState.idle()) }
-    var generationJob by remember { mutableStateOf<Job?>(null) }
-    val isGenerating = generationState.isGenerating
+    val form = remember { ScriptStudioFormState(restoredDraft) }
     val scope = rememberCoroutineScope()
+    val generator = remember(form) {
+        ScriptGenerationRunner(form, memoryStore, configRepository, scope)
+    }
 
-    val editor = ScriptStudioEditorState(
+    val draft = form.toDraft()
+    LaunchedEffect(draft) { draft?.let(draftStore::save) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(IOSColors.GroupedBackground)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        ScriptStudioHeader(onBack)
+        CallSetupSection(form)
+        Spacer(Modifier.height(16.dp))
+        ToneAndContinuitySection(form, availableMemories)
+        Spacer(Modifier.height(16.dp))
+        GenerateSection(form) { generator.start(it) }
+        Spacer(Modifier.height(16.dp))
+        EditableScriptSection(form)
+        Spacer(Modifier.height(16.dp))
+        SyntheticVoiceReminder()
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+/** Request controls, editable output and generation status for one editing session. */
+private class ScriptStudioFormState(restored: ScriptStudioDraft?) {
+    var requestedMinutesText by mutableStateOf(restored?.requestedMinutes?.toString() ?: "10")
+    var mode by mutableStateOf(restored?.mode ?: ScriptMode.CASUAL_DAILY)
+    var language by mutableStateOf(restored?.language ?: "English")
+    var callReason by mutableStateOf(restored?.callReason.orEmpty())
+    var mood by mutableStateOf(restored?.mood.orEmpty())
+    var topicsText by mutableStateOf(restored?.topicsText.orEmpty())
+    var selectedMemoryIds by mutableStateOf(restored?.selectedMemoryIds?.toSet().orEmpty())
+    var affection by mutableStateOf(restored?.affection ?: IntensityLevel.MODERATE)
+    var humor by mutableStateOf(restored?.humor ?: IntensityLevel.MODERATE)
+    var flirtation by mutableStateOf(restored?.flirtation ?: IntensityLevel.LOW)
+    var boundariesText by mutableStateOf(restored?.boundariesText.orEmpty())
+    var endingStyle by mutableStateOf(restored?.endingStyle.orEmpty())
+    var scriptText by mutableStateOf(restored?.scriptText.orEmpty())
+    var generatedTitle by mutableStateOf(restored?.generatedTitle)
+    var memoryIdsUsed by mutableStateOf(restored?.memoryIdsUsed.orEmpty())
+    var errorMessage by mutableStateOf<String?>(null)
+    var generationState by mutableStateOf(ScriptGenerationUiState.idle())
+    var generationJob by mutableStateOf<Job?>(null)
+
+    val isGenerating: Boolean get() = generationState.isGenerating
+
+    fun editor(): ScriptStudioEditorState = ScriptStudioEditorState(
         requestedMinutes = requestedMinutesText.toIntOrNull() ?: 0,
         mode = mode,
         language = language,
@@ -120,471 +155,405 @@ fun ScriptStudioScreen(
         endingStyle = endingStyle,
         scriptText = scriptText,
     )
-    val duration = editor.duration
-    val warnings = editor.warnings
 
-    fun startGeneration(source: ScriptGenerationSource) {
-        val request = editor.toRequest()
+    /** Null while the duration field is not yet a number, matching the saved-draft contract. */
+    fun toDraft(): ScriptStudioDraft? = requestedMinutesText.toIntOrNull()?.let { minutes ->
+        ScriptStudioDraft(
+            requestedMinutes = minutes,
+            mode = mode,
+            language = language,
+            callReason = callReason,
+            mood = mood,
+            topicsText = topicsText,
+            selectedMemoryIds = selectedMemoryIds.toList(),
+            affection = affection,
+            humor = humor,
+            flirtation = flirtation,
+            boundariesText = boundariesText,
+            endingStyle = endingStyle,
+            scriptText = scriptText,
+            generatedTitle = generatedTitle,
+            memoryIdsUsed = memoryIdsUsed,
+        )
+    }
+
+    fun toggleMemory(memoryId: String) {
+        selectedMemoryIds = if (memoryId in selectedMemoryIds) {
+            selectedMemoryIds - memoryId
+        } else {
+            selectedMemoryIds + memoryId
+        }
+    }
+
+    fun applyGenerated(generated: ScriptGeneration) {
+        generatedTitle = generated.title
+        scriptText = generated.ttsText
+        memoryIdsUsed = generated.memoryIdsUsed
+    }
+}
+
+/** Validates one request, assembles shared context and reports the result back into the form. */
+private class ScriptGenerationRunner(
+    private val form: ScriptStudioFormState,
+    private val memoryStore: MemoryStore,
+    private val configRepository: ConfigRepository,
+    private val scope: CoroutineScope,
+) {
+    fun start(source: ScriptGenerationSource) {
+        val request = form.editor().toRequest()
         val validation = ScriptRequestValidator.validate(request)
         if (!validation.isValid) {
-            errorMessage = validation.errors.first()
+            form.errorMessage = validation.errors.first()
             return
         }
-        generationJob = scope.launch {
-            generationState = generationState.start(source)
-            errorMessage = null
+        form.generationJob = scope.launch {
+            form.generationState = form.generationState.start(source)
+            form.errorMessage = null
             try {
                 val sharedContext = KenzaContextAssembler.assemble(
                     store = memoryStore,
-                    personaName = configRepository.contactName,
-                    now = System.currentTimeMillis(),
-                    queryText = request.memoryQueryText(),
-                    selectedMemoryIds = request.selectedMemoryIds.toSet(),
+                    request = ContextRequest(
+                        personaName = configRepository.contactName,
+                        now = System.currentTimeMillis(),
+                        queryText = request.memoryQueryText(),
+                        selectedMemoryIds = request.selectedMemoryIds.toSet(),
+                    ),
                 )
-                val result = when (source) {
-                    ScriptGenerationSource.DEMO -> DemoScriptGenerator().generate(request, sharedContext)
-                    ScriptGenerationSource.GEMINI -> GeminiScriptGenerator(
-                        apiKey = configRepository.geminiApiKey,
-                    ).generate(request, sharedContext)
-                }
-                result
-                    .onSuccess { generated ->
-                        generatedTitle = generated.title
-                        scriptText = generated.ttsText
-                        memoryIdsUsed = generated.memoryIdsUsed
-                    }
+                generate(source, request, sharedContext)
+                    .onSuccess(form::applyGenerated)
                     .onFailure { error ->
-                        errorMessage = error.message ?: "Could not create the script."
+                        form.errorMessage = error.message ?: "Could not create the script."
                     }
             } catch (_: CancellationException) {
-                errorMessage = "Generation cancelled. Your draft is safe."
+                form.errorMessage = "Generation cancelled. Your draft is safe."
             } finally {
-                generationState = generationState.finish()
-                generationJob = null
+                form.generationState = form.generationState.finish()
+                form.generationJob = null
             }
         }
     }
 
-    LaunchedEffect(
-        requestedMinutesText,
-        mode,
-        language,
-        callReason,
-        mood,
-        topicsText,
-        selectedMemoryIds,
-        affection,
-        humor,
-        flirtation,
-        boundariesText,
-        endingStyle,
-        scriptText,
-        generatedTitle,
-        memoryIdsUsed,
-    ) {
-        requestedMinutesText.toIntOrNull()?.let { requestedMinutes ->
-            draftStore.save(
-                ScriptStudioDraft(
-                    requestedMinutes = requestedMinutes,
-                    mode = mode,
-                    language = language,
-                    callReason = callReason,
-                    mood = mood,
-                    topicsText = topicsText,
-                    selectedMemoryIds = selectedMemoryIds.toList(),
-                    affection = affection,
-                    humor = humor,
-                    flirtation = flirtation,
-                    boundariesText = boundariesText,
-                    endingStyle = endingStyle,
-                    scriptText = scriptText,
-                    generatedTitle = generatedTitle,
-                    memoryIdsUsed = memoryIdsUsed,
-                ),
-            )
-        }
+    private suspend fun generate(
+        source: ScriptGenerationSource,
+        request: ScriptRequest,
+        sharedContext: KenzaContext,
+    ): Result<ScriptGeneration> = when (source) {
+        ScriptGenerationSource.DEMO -> DemoScriptGenerator().generate(request, sharedContext)
+        ScriptGenerationSource.GEMINI -> GeminiScriptGenerator(
+            apiKey = configRepository.geminiApiKey,
+        ).generate(request, sharedContext)
     }
+}
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(IOSColors.GroupedBackground)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+@Composable
+private fun ScriptStudioHeader(onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(
-                text = "Script Studio",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Spacer(Modifier.height(1.dp))
-        }
-
+        TextButton(onClick = onBack) { Text("Back") }
         Text(
-            text = "Create Kenza's audible side of a call, then refine every line before sharing or rendering.",
-            color = IOSColors.SecondaryLabel,
-            style = MaterialTheme.typography.bodyMedium,
+            text = "Script Studio",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 12.dp),
         )
+        Spacer(Modifier.height(1.dp))
+    }
+    Text(
+        text = "Create Kenza's audible side of a call, then refine every line before sharing or rendering.",
+        color = IOSColors.SecondaryLabel,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        text = "Drafts and structured request controls save automatically on this device.",
+        color = IOSColors.TertiaryLabel,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun CallSetupSection(form: ScriptStudioFormState) {
+    StudioSection(title = "Call setup") {
+        OutlinedTextField(
+            value = form.requestedMinutesText,
+            onValueChange = { form.requestedMinutesText = it.filter(Char::isDigit) },
+            label = { Text("Duration in minutes") },
+            supportingText = { Text("Choose between 10 and 45 minutes.") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Call mode", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ScriptMode.entries.forEach { candidate ->
+                FilterChip(
+                    selected = candidate == form.mode,
+                    onClick = { form.mode = candidate },
+                    label = { Text(candidate.displayName()) },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = form.language,
+            onValueChange = { form.language = it },
+            label = { Text("Language") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = form.callReason,
+            onValueChange = { form.callReason = it },
+            label = {
+                Text(
+                    if (form.mode == ScriptMode.CUSTOM) "Scenario or call reason (required)"
+                    else "Scenario or call reason (optional)",
+                )
+            },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ToneAndContinuitySection(form: ScriptStudioFormState, memories: List<MemoryItem>) {
+    StudioSection(title = "Tone and continuity") {
+        OutlinedTextField(
+            value = form.mood,
+            onValueChange = { form.mood = it },
+            label = { Text("Mood") },
+            placeholder = { Text("Playful, tired, affectionate, serious...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = form.topicsText,
+            onValueChange = { form.topicsText = it },
+            label = { Text("Topics") },
+            supportingText = { Text("Separate topics with commas or new lines.") },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        IntensityPicker("Affection", form.affection) { form.affection = it }
+        IntensityPicker("Humor", form.humor) { form.humor = it }
+        IntensityPicker("Flirtation", form.flirtation) { form.flirtation = it }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = form.boundariesText,
+            onValueChange = { form.boundariesText = it },
+            label = { Text("Boundaries") },
+            supportingText = { Text("One boundary per line or separated by commas.") },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = form.endingStyle,
+            onValueChange = { form.endingStyle = it },
+            label = { Text("Ending style") },
+            placeholder = { Text("Soft goodnight, rushed goodbye, playful callback...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MemorySelectionList(form, memories)
+    }
+}
+
+@Composable
+private fun MemorySelectionList(form: ScriptStudioFormState, memories: List<MemoryItem>) {
+    Spacer(Modifier.height(14.dp))
+    Text("Selected memories", color = Color.White, fontWeight = FontWeight.SemiBold)
+    Text(
+        "Explicit selections are always included. Other memories are retrieved only when relevant to the request.",
+        color = IOSColors.SecondaryLabel,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 3.dp, bottom = 6.dp),
+    )
+    if (memories.isEmpty()) {
+        Text("No durable memories are available yet.", color = IOSColors.TertiaryLabel, fontSize = 12.sp)
+        return
+    }
+    memories.forEach { memory ->
+        MemorySelectionChip(
+            memory = memory,
+            selected = memory.id in form.selectedMemoryIds,
+            onToggle = { form.toggleMemory(memory.id) },
+        )
+    }
+}
+
+@Composable
+private fun GenerateSection(form: ScriptStudioFormState, onGenerate: (ScriptGenerationSource) -> Unit) {
+    StudioSection(title = "Generate") {
+        Button(
+            onClick = { onGenerate(ScriptGenerationSource.DEMO) },
+            enabled = !form.isGenerating,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (form.generationState.activeSource == ScriptGenerationSource.DEMO) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.height(18.dp),
+                )
+            }
+            Text(form.generationState.demoButtonLabel, modifier = Modifier.padding(start = 6.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { onGenerate(ScriptGenerationSource.GEMINI) },
+            enabled = !form.isGenerating,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (form.generationState.activeSource == ScriptGenerationSource.GEMINI) {
+                CircularProgressIndicator(
+                    color = IOSColors.Label,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.height(18.dp),
+                )
+            }
+            Text(form.generationState.geminiButtonLabel, modifier = Modifier.padding(start = 6.dp))
+        }
+        if (form.isGenerating) {
+            TextButton(
+                onClick = { form.generationJob?.cancel() },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Cancel generation") }
+        }
         Text(
-            text = "Drafts and structured request controls save automatically on this device.",
+            text = "Uses the Gemini key configured in Settings. The key is never saved in the draft.",
             color = IOSColors.TertiaryLabel,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
-        Spacer(Modifier.height(16.dp))
-
-        StudioSection(title = "Call setup") {
-            OutlinedTextField(
-                value = requestedMinutesText,
-                onValueChange = { requestedMinutesText = it.filter(Char::isDigit) },
-                label = { Text("Duration in minutes") },
-                supportingText = { Text("Choose between 10 and 45 minutes.") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("Call mode", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ScriptMode.entries.forEach { candidate ->
-                    FilterChip(
-                        selected = candidate == mode,
-                        onClick = { mode = candidate },
-                        label = { Text(candidate.displayName()) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = language,
-                onValueChange = { language = it },
-                label = { Text("Language") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = callReason,
-                onValueChange = { callReason = it },
-                label = {
-                    Text(
-                        if (mode == ScriptMode.CUSTOM) "Scenario or call reason (required)"
-                        else "Scenario or call reason (optional)",
-                    )
-                },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-        StudioSection(title = "Tone and continuity") {
-            OutlinedTextField(
-                value = mood,
-                onValueChange = { mood = it },
-                label = { Text("Mood") },
-                placeholder = { Text("Playful, tired, affectionate, serious...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = topicsText,
-                onValueChange = { topicsText = it },
-                label = { Text("Topics") },
-                supportingText = { Text("Separate topics with commas or new lines.") },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            IntensityPicker("Affection", affection) { affection = it }
-            IntensityPicker("Humor", humor) { humor = it }
-            IntensityPicker("Flirtation", flirtation) { flirtation = it }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = boundariesText,
-                onValueChange = { boundariesText = it },
-                label = { Text("Boundaries") },
-                supportingText = { Text("One boundary per line or separated by commas.") },
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = endingStyle,
-                onValueChange = { endingStyle = it },
-                label = { Text("Ending style") },
-                placeholder = { Text("Soft goodnight, rushed goodbye, playful callback...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(14.dp))
-            Text("Selected memories", color = Color.White, fontWeight = FontWeight.SemiBold)
+        form.errorMessage?.let { message ->
             Text(
-                "Explicit selections are always included. Other memories are retrieved only when relevant to the request.",
-                color = IOSColors.SecondaryLabel,
+                text = message,
+                color = Color(0xFFFF6961),
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 3.dp, bottom = 6.dp),
+                modifier = Modifier.padding(top = 8.dp),
             )
-            if (availableMemories.isEmpty()) {
-                Text("No durable memories are available yet.", color = IOSColors.TertiaryLabel, fontSize = 12.sp)
-            } else {
-                availableMemories.forEach { memory ->
-                    MemorySelectionChip(
-                        memory = memory,
-                        selected = memory.id in selectedMemoryIds,
-                        onToggle = {
-                            selectedMemoryIds = if (memory.id in selectedMemoryIds) {
-                                selectedMemoryIds - memory.id
-                            } else {
-                                selectedMemoryIds + memory.id
-                            }
-                        },
-                    )
-                }
-            }
         }
+    }
+}
 
-        Spacer(Modifier.height(16.dp))
-        StudioSection(title = "Generate") {
-            Button(
-                onClick = { startGeneration(ScriptGenerationSource.DEMO) },
-                enabled = !isGenerating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (generationState.activeSource == ScriptGenerationSource.DEMO) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.height(18.dp),
-                    )
-                }
-                Text(generationState.demoButtonLabel, modifier = Modifier.padding(start = 6.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { startGeneration(ScriptGenerationSource.GEMINI) },
-                enabled = !isGenerating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (generationState.activeSource == ScriptGenerationSource.GEMINI) {
-                    CircularProgressIndicator(
-                        color = IOSColors.Label,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.height(18.dp),
-                    )
-                }
-                Text(generationState.geminiButtonLabel, modifier = Modifier.padding(start = 6.dp))
-            }
-            if (isGenerating) {
-                TextButton(
-                    onClick = { generationJob?.cancel() },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Cancel generation") }
-            }
+@Composable
+private fun EditableScriptSection(form: ScriptStudioFormState) {
+    val editor = form.editor()
+    StudioSection(title = form.generatedTitle ?: "Editable script") {
+        Text(
+            text = if (form.scriptText.isBlank()) {
+                "Create a no-network demo to begin editing. You can replace all text once it appears."
+            } else {
+                "Generated output - edit freely. Duration and warnings update as you type."
+            },
+            color = IOSColors.SecondaryLabel,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (form.memoryIdsUsed.isNotEmpty()) {
+            val suffix = if (form.memoryIdsUsed.size == 1) "" else "s"
             Text(
-                text = "Uses the Gemini key configured in Settings. The key is never saved in the draft.",
-                color = IOSColors.TertiaryLabel,
+                text = "Continuity context used ${form.memoryIdsUsed.size} durable memory item$suffix.",
+                color = IOSColors.Green,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    color = Color(0xFFFF6961),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
         }
-
-        Spacer(Modifier.height(16.dp))
-        StudioSection(title = generatedTitle ?: "Editable script") {
-            Text(
-                text = if (scriptText.isBlank()) {
-                    "Create a no-network demo to begin editing. You can replace all text once it appears."
-                } else {
-                    "Generated output - edit freely. Duration and warnings update as you type."
-                },
-                color = IOSColors.SecondaryLabel,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (memoryIdsUsed.isNotEmpty()) {
-                Text(
-                    text = "Continuity context used ${memoryIdsUsed.size} durable memory item${if (memoryIdsUsed.size == 1) "" else "s"}.",
-                    color = IOSColors.Green,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = form.scriptText,
+            onValueChange = { form.scriptText = it },
+            label = { Text("Kenza's audible side") },
+            placeholder = { Text("Your editable script will appear here.") },
+            minLines = 12,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Estimated Kenza speaking time: ${editor.duration.speechSeconds.asClock()} · " +
+                "total call time: ${editor.duration.totalSeconds.asClock()}",
+            color = Color.White,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        editor.warnings.forEach { warning ->
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = scriptText,
-                onValueChange = { scriptText = it },
-                label = { Text("Kenza's audible side") },
-                placeholder = { Text("Your editable script will appear here.") },
-                minLines = 12,
-                modifier = Modifier.fillMaxWidth(),
+            Text(
+                text = "Review: ${warning.message}",
+                color = Color(0xFFFFC107),
+                style = MaterialTheme.typography.bodySmall,
             )
+        }
+        if (form.scriptText.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Estimated Kenza speaking time: ${duration.speechSeconds.asClock()} · total call time: ${duration.totalSeconds.asClock()}",
-                color = Color.White,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (warnings.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                warnings.forEach { warning ->
-                    Text(
-                        text = "Review: ${warning.message}",
-                        color = Color(0xFFFFC107),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-            if (scriptText.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val cleanText = ScriptTextExport.clean(scriptText)
-                            if (cleanText.isBlank()) {
-                                errorMessage = "There is no spoken text to copy."
-                            } else {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("Kenza script", cleanText))
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Copy clean text") }
-                    OutlinedButton(
-                        onClick = {
-                            val cleanText = ScriptTextExport.clean(scriptText)
-                            if (cleanText.isBlank()) {
-                                errorMessage = "There is no spoken text to export."
-                            } else {
-                                val shareIntent = Intent(Intent.ACTION_SEND)
-                                    .setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, cleanText)
-                                context.startActivity(Intent.createChooser(shareIntent, "Export Script Studio text"))
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Export text") }
-                }
-            }
+            ScriptExportRow(form)
         }
-
-        Spacer(Modifier.height(16.dp))
-        Card(
-            colors = CardDefaults.cardColors(containerColor = IOSColors.SecondaryBackground),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Text(
-                text = "Synthetic voice reminder: only use a real person's voice or identity with their clear, informed consent. This editor does not render or share audio.",
-                color = IOSColors.SecondaryLabel,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(14.dp),
-            )
-        }
-        Spacer(Modifier.height(28.dp))
     }
 }
 
 @Composable
-private fun IntensityPicker(
-    label: String,
-    value: IntensityLevel,
-    onChange: (IntensityLevel) -> Unit,
-) {
-    Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+private fun ScriptExportRow(form: ScriptStudioFormState) {
+    val context = LocalContext.current
+    val clipboard = remember(context) {
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IntensityLevel.entries.forEach { level ->
-            FilterChip(
-                selected = value == level,
-                onClick = { onChange(level) },
-                label = { Text(level.name.lowercase().replaceFirstChar(Char::uppercase)) },
-            )
-        }
+        OutlinedButton(
+            onClick = {
+                val cleanText = ScriptTextExport.clean(form.scriptText)
+                if (cleanText.isBlank()) {
+                    form.errorMessage = "There is no spoken text to copy."
+                } else {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Kenza script", cleanText))
+                }
+            },
+            modifier = Modifier.weight(1f),
+        ) { Text("Copy clean text") }
+        OutlinedButton(
+            onClick = {
+                val cleanText = ScriptTextExport.clean(form.scriptText)
+                if (cleanText.isBlank()) {
+                    form.errorMessage = "There is no spoken text to export."
+                } else {
+                    val shareIntent = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, cleanText)
+                    context.startActivity(Intent.createChooser(shareIntent, "Export Script Studio text"))
+                }
+            },
+            modifier = Modifier.weight(1f),
+        ) { Text("Export text") }
     }
-    Spacer(Modifier.height(8.dp))
 }
 
 @Composable
-private fun MemorySelectionChip(
-    memory: MemoryItem,
-    selected: Boolean,
-    onToggle: () -> Unit,
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onToggle,
-        label = {
-            Column {
-                Text(
-                    text = memory.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${memory.kind.name.lowercase()} · importance ${memory.importance}/5",
-                    fontSize = 10.sp,
-                    color = IOSColors.SecondaryLabel,
-                )
-            }
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun StudioSection(
-    title: String,
-    content: @Composable () -> Unit,
-) {
+private fun SyntheticVoiceReminder() {
     Card(
         colors = CardDefaults.cardColors(containerColor = IOSColors.SecondaryBackground),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Spacer(Modifier.height(14.dp))
-            content()
-        }
+        Text(
+            text = "Synthetic voice reminder: only use a real person's voice or identity with their " +
+                "clear, informed consent. This editor does not render or share audio.",
+            color = IOSColors.SecondaryLabel,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(14.dp),
+        )
     }
-}
-
-private fun ScriptMode.displayName(): String = name
-    .lowercase()
-    .split('_')
-    .joinToString(" ") { word -> word.replaceFirstChar(Char::uppercase) }
-
-private fun Int.asClock(): String {
-    val minutes = this / 60
-    val seconds = this % 60
-    return "%d:%02d".format(minutes, seconds)
 }

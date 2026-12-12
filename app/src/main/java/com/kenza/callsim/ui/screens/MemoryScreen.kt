@@ -1,5 +1,6 @@
 package com.kenza.callsim.ui.screens
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,39 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val DELETE_LABEL = "Delete"
+
+/** Reviewable and editable private memory, stored encrypted on this device. */
+private class MemoryFormState(initial: PersonalityProfiles) {
+    var kenzaProfile by mutableStateOf(initial.kenzaProfile)
+    var listenerProfile by mutableStateOf(initial.listenerProfile)
+    var relationshipProfile by mutableStateOf(initial.relationshipProfile)
+    var ambitions by mutableStateOf(initial.ambitionsAndGoals)
+    var boundaries by mutableStateOf(initial.boundariesAndContext)
+    var newMemory by mutableStateOf("")
+    var newOwner by mutableStateOf(MemoryOwner.USER)
+    var newKind by mutableStateOf(MemoryKind.FACT)
+    var showClearConfirm by mutableStateOf(false)
+    var correctingMemory by mutableStateOf<MemoryItem?>(null)
+    var correctionText by mutableStateOf("")
+
+    fun toProfiles() = PersonalityProfiles(
+        kenzaProfile = kenzaProfile,
+        listenerProfile = listenerProfile,
+        relationshipProfile = relationshipProfile,
+        ambitionsAndGoals = ambitions,
+        boundariesAndContext = boundaries,
+    )
+
+    fun clearProfiles() {
+        kenzaProfile = ""
+        listenerProfile = ""
+        relationshipProfile = ""
+        ambitions = ""
+        boundaries = ""
+    }
+}
+
 /** Reviewable and editable private memory, stored encrypted on this device. */
 @Composable
 fun MemoryScreen(onBack: (() -> Unit)? = null) {
@@ -62,20 +96,7 @@ fun MemoryScreen(onBack: (() -> Unit)? = null) {
     val store = remember { MemoryStore(context) }
     var refreshKey by remember { mutableIntStateOf(0) }
     val snapshot = remember(refreshKey) { store.snapshot() }
-    val initialProfiles = remember { snapshot.profiles }
-
-    var kenzaProfile by remember { mutableStateOf(initialProfiles.kenzaProfile) }
-    var listenerProfile by remember { mutableStateOf(initialProfiles.listenerProfile) }
-    var relationshipProfile by remember { mutableStateOf(initialProfiles.relationshipProfile) }
-    var ambitions by remember { mutableStateOf(initialProfiles.ambitionsAndGoals) }
-    var boundaries by remember { mutableStateOf(initialProfiles.boundariesAndContext) }
-    var newMemory by remember { mutableStateOf("") }
-    var newOwner by remember { mutableStateOf(MemoryOwner.USER) }
-    var newKind by remember { mutableStateOf(MemoryKind.FACT) }
-    var showClearConfirm by remember { mutableStateOf(false) }
-    var correctingMemory by remember { mutableStateOf<MemoryItem?>(null) }
-    var correctionText by remember { mutableStateOf("") }
-
+    val form = remember { MemoryFormState(snapshot.profiles) }
     fun refresh() { refreshKey++ }
 
     Column(
@@ -89,378 +110,231 @@ fun MemoryScreen(onBack: (() -> Unit)? = null) {
         IosNavHeader(title = "Memory", onBack = onBack)
         IosFooterNote("Encrypted on this device. Raw call transcripts are not kept.")
 
-        IosSectionCaption("Personality and relationship")
-        IosFooterNote(
-            "These stable profiles are loaded automatically before every outgoing, incoming, or scheduled call.",
-        )
-        ProfileField("About Kenza", kenzaProfile, { kenzaProfile = it }, "Personality, background, habits, communication style")
-        ProfileField("About Mohamed", listenerProfile, { listenerProfile = it }, "Work, interests, preferences, current priorities")
-        ProfileField("Relationship and shared history", relationshipProfile, { relationshipProfile = it }, "Important history, rituals, inside jokes, meaningful dates")
-        ProfileField("Kenza's ambitions and future goals", ambitions, { ambitions = it }, "Career, family, personal growth, travel, long-term plans")
-        ProfileField("Boundaries and important context", boundaries, { boundaries = it }, "Consent, sensitive topics, facts that must not be invented")
-        Button(
-            onClick = {
-                store.saveProfiles(
-                    PersonalityProfiles(
-                        kenzaProfile = kenzaProfile,
-                        listenerProfile = listenerProfile,
-                        relationshipProfile = relationshipProfile,
-                        ambitionsAndGoals = ambitions,
-                        boundariesAndContext = boundaries,
-                    )
-                )
+        ProfileSection(form) {
+            store.saveProfiles(form.toProfiles())
+            refresh()
+        }
+        AddMemorySection(form) {
+            if (store.addManualMemory(form.newMemory, form.newOwner, form.newKind) != null) {
+                form.newMemory = ""
                 refresh()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = IOSColors.Green),
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) {
-            Text("Save profiles", color = Color.White, fontWeight = FontWeight.SemiBold)
-        }
-
-        Spacer(Modifier.height(30.dp))
-        IosSectionCaption("Add an important memory")
-        OutlinedTextField(
-            value = newMemory,
-            onValueChange = { newMemory = it },
-            placeholder = { Text("Something Kenza should remember", color = IOSColors.SecondaryLabel) },
-            minLines = 2,
-            colors = memoryFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text("Belongs to", color = IOSColors.SecondaryLabel, fontSize = 12.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MemoryOwner.entries.forEach { owner ->
-                ChoiceChip(
-                    label = when (owner) {
-                        MemoryOwner.USER -> "Mohamed"
-                        MemoryOwner.KENZA -> "Kenza"
-                        MemoryOwner.SHARED -> "Shared"
-                    },
-                    selected = newOwner == owner,
-                    modifier = Modifier.weight(1f),
-                ) { newOwner = owner }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Type", color = IOSColors.SecondaryLabel, fontSize = 12.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(MemoryKind.FACT, MemoryKind.PREFERENCE, MemoryKind.PLAN, MemoryKind.RELATIONSHIP).forEach { kind ->
-                ChoiceChip(
-                    label = kind.name.lowercase().replaceFirstChar { it.uppercase() },
-                    selected = newKind == kind,
-                    modifier = Modifier.weight(1f),
-                ) { newKind = kind }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Button(
-            onClick = {
-                if (store.addManualMemory(newMemory, newOwner, newKind) != null) {
-                    newMemory = ""
-                    refresh()
-                }
+        RecentCallsSection(
+            calls = snapshot.calls,
+            onDelete = { call -> store.deleteCall(call.id); refresh() },
+            onApprove = { call, candidate ->
+                if (store.approveCandidateMemory(call.id, candidate.id)) refresh()
             },
-            enabled = newMemory.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(containerColor = IOSColors.Blue),
-            modifier = Modifier.fillMaxWidth().height(46.dp),
-        ) {
-            Text("Remember this", color = Color.White)
-        }
-
-        Spacer(Modifier.height(30.dp))
-        IosSectionCaption("Recent calls")
-        if (snapshot.calls.isEmpty()) {
-            EmptyText("Call summaries will appear here after a real two-way call ends.")
-        } else {
-            snapshot.calls.sortedByDescending { it.startedAt }.take(12).forEach { call ->
-                CallSummaryCard(
-                    call = call,
-                    onDelete = {
-                        store.deleteCall(call.id)
-                        refresh()
-                    },
-                    onApproveCandidate = { candidate ->
-                        if (store.approveCandidateMemory(call.id, candidate.id)) refresh()
-                    },
-                    onRejectCandidate = { candidate ->
-                        if (store.rejectCandidateMemory(call.id, candidate.id)) refresh()
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-        IosSectionCaption("Durable memories")
-        val sortedMemories = snapshot.items.sortedByDescending {
-            MemoryPolicy.score(it, System.currentTimeMillis())
-        }
-        if (sortedMemories.isEmpty()) {
-            EmptyText("Important facts, preferences, plans and shared moments will collect here.")
-        } else {
-            sortedMemories.forEach { item ->
-                MemoryCard(
-                    item = item,
-                    onCorrect = {
-                        correctingMemory = item
-                        correctionText = item.text
-                    },
-                    onPin = { store.togglePinned(item.id); refresh() },
-                    onDone = { store.toggleDone(item.id); refresh() },
-                    onDelete = { store.deleteMemory(item.id); refresh() },
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-        HorizontalDivider(color = IOSColors.Separator)
-        TextButton(onClick = { showClearConfirm = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Delete all Kenza memory", color = IOSColors.Red)
-        }
-        Spacer(Modifier.height(40.dp))
-    }
-
-    correctingMemory?.let { item ->
-        AlertDialog(
-            onDismissRequest = { correctingMemory = null },
-            title = { Text("Correct memory") },
-            text = {
-                Column {
-                    Text(
-                        "Replace the stored fact. The old wording is removed, not kept as a competing memory.",
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = correctionText,
-                        onValueChange = { correctionText = it },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { correctingMemory = null }) { Text("Cancel") }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = correctionText.isNotBlank(),
-                    onClick = {
-                        if (store.correctMemory(item.id, correctionText)) refresh()
-                        correctingMemory = null
-                    },
-                ) { Text("Save correction", color = IOSColors.Blue) }
+            onReject = { call, candidate ->
+                if (store.rejectCandidateMemory(call.id, candidate.id)) refresh()
             },
         )
+        DurableMemoriesSection(
+            items = snapshot.items,
+            onCorrect = { item ->
+                form.correctingMemory = item
+                form.correctionText = item.text
+            },
+            onPin = { item -> store.togglePinned(item.id); refresh() },
+            onDone = { item -> store.toggleDone(item.id); refresh() },
+            onDelete = { item -> store.deleteMemory(item.id); refresh() },
+        )
+        DangerZone { form.showClearConfirm = true }
     }
 
-    if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("Delete all memory?") },
-            text = { Text("This permanently removes profiles, summaries, plans and memories from this device.") },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    store.clearAll()
-                    kenzaProfile = ""
-                    listenerProfile = ""
-                    relationshipProfile = ""
-                    ambitions = ""
-                    boundaries = ""
-                    showClearConfirm = false
-                    refresh()
-                }) { Text("Delete", color = IOSColors.Red) }
-            },
-        )
-    }
+    CorrectionDialog(form, onSave = { item ->
+        if (store.correctMemory(item.id, form.correctionText)) refresh()
+    })
+    ClearMemoryDialog(form, onDeleteAll = {
+        store.clearAll()
+        form.clearProfiles()
+        refresh()
+    })
 }
 
 @Composable
-private fun CallSummaryCard(
-    call: CallSummary,
-    onDelete: () -> Unit,
-    onApproveCandidate: (MemoryItem) -> Unit,
-    onRejectCandidate: (MemoryItem) -> Unit,
-) {
-    Surface(color = IOSColors.SecondaryBackground, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(formatCallDate(call.startedAt), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(formatDuration(call.durationSeconds), color = IOSColors.SecondaryLabel, fontSize = 12.sp)
-                }
-                TextButton(onClick = onDelete) { Text("Delete", color = IOSColors.Red, fontSize = 12.sp) }
-            }
-            Text(call.summary, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
-            if (call.processing) {
-                Spacer(Modifier.height(6.dp))
-                Text("Processing summary…", color = IOSColors.Blue, fontSize = 12.sp)
-            }
-            if (call.mood.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text("Mood: ${call.mood}", color = IOSColors.SecondaryLabel, fontSize = 12.sp)
-            }
-            call.highlights.take(4).forEach { Text("• $it", color = IOSColors.SecondaryLabel, fontSize = 12.sp) }
-            if (call.unresolvedTopics.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text("Follow up", color = IOSColors.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                call.unresolvedTopics.take(4).forEach { Text("• $it", color = Color.White, fontSize = 12.sp) }
-            }
-            call.followUp?.let {
-                Spacer(Modifier.height(6.dp))
-                Text("Next call: $it", color = IOSColors.Green, fontSize = 12.sp)
-            }
-            if (call.candidateMemories.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = IOSColors.Separator)
-                Spacer(Modifier.height(10.dp))
-                Text("Review memory suggestions", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Nothing below becomes durable memory until you choose Remember.",
-                    color = IOSColors.SecondaryLabel,
-                    fontSize = 11.sp,
-                )
-                call.candidateMemories.forEach { candidate ->
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "${ownerLabel(candidate.owner)} • ${candidate.kind.name.lowercase()} • ${(candidate.confidence * 100).toInt()}%",
-                        color = IOSColors.SecondaryLabel,
-                        fontSize = 10.sp,
-                    )
-                    Text(candidate.text, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { onRejectCandidate(candidate) }) {
-                            Text("Dismiss", color = IOSColors.Red, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { onApproveCandidate(candidate) }) {
-                            Text("Remember", color = IOSColors.Green, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-            call.processingError?.let {
-                Spacer(Modifier.height(6.dp))
-                Text("Automatic analysis was limited: $it", color = IOSColors.SecondaryLabel, fontSize = 11.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryCard(
-    item: MemoryItem,
-    onCorrect: () -> Unit,
-    onPin: () -> Unit,
-    onDone: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Surface(color = IOSColors.SecondaryBackground, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${ownerLabel(item.owner)} • ${item.kind.name.lowercase()}",
-                    color = IOSColors.SecondaryLabel,
-                    fontSize = 11.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                if (item.pinned) Text("PINNED", color = IOSColors.Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                item.text,
-                color = if (item.done) IOSColors.SecondaryLabel else Color.White,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                maxLines = 8,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Importance ${item.importance}/5 • Confidence ${(item.confidence * 100).toInt()}%",
-                color = IOSColors.SecondaryLabel,
-                fontSize = 11.sp,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onCorrect) { Text("Correct", color = IOSColors.Blue) }
-                TextButton(onClick = onPin) { Text(if (item.pinned) "Unpin" else "Pin", color = IOSColors.Blue) }
-                if (item.kind == MemoryKind.PLAN || item.kind == MemoryKind.GOAL) {
-                    TextButton(onClick = onDone) { Text(if (item.done) "Reopen" else "Done", color = IOSColors.Green) }
-                }
-                TextButton(onClick = onDelete) { Text("Delete", color = IOSColors.Red) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileField(label: String, value: String, onChange: (String) -> Unit, help: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(5.dp))
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            minLines = 3,
-            maxLines = 8,
-            colors = memoryFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(help, color = IOSColors.SecondaryLabel, fontSize = 11.sp)
-    }
-}
-
-@Composable
-private fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        color = if (selected) IOSColors.Green else IOSColors.SecondaryBackground,
-        shape = RoundedCornerShape(11.dp),
-        modifier = modifier.clickable(onClick = onClick),
+private fun ProfileSection(form: MemoryFormState, onSave: () -> Unit) {
+    IosSectionCaption("Personality and relationship")
+    IosFooterNote(
+        "These stable profiles are loaded automatically before every outgoing, incoming, or scheduled call.",
+    )
+    ProfileField("About Kenza", form.kenzaProfile, { form.kenzaProfile = it },
+        "Personality, background, habits, communication style")
+    ProfileField("About Mohamed", form.listenerProfile, { form.listenerProfile = it },
+        "Work, interests, preferences, current priorities")
+    ProfileField("Relationship and shared history", form.relationshipProfile, { form.relationshipProfile = it },
+        "Important history, rituals, inside jokes, meaningful dates")
+    ProfileField("Kenza's ambitions and future goals", form.ambitions, { form.ambitions = it },
+        "Career, family, personal growth, travel, long-term plans")
+    ProfileField("Boundaries and important context", form.boundaries, { form.boundaries = it },
+        "Consent, sensitive topics, facts that must not be invented")
+    Button(
+        onClick = onSave,
+        colors = ButtonDefaults.buttonColors(containerColor = IOSColors.Green),
+        modifier = Modifier.fillMaxWidth().height(48.dp),
     ) {
-        Text(
-            label,
-            color = Color.White,
-            fontSize = 11.sp,
-            maxLines = 1,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
-        )
+        Text("Save profiles", color = Color.White, fontWeight = FontWeight.SemiBold)
     }
 }
 
-
 @Composable
-private fun EmptyText(text: String) {
-    Text(text, color = IOSColors.SecondaryLabel, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
+private fun AddMemorySection(form: MemoryFormState, onAdd: () -> Unit) {
+    Spacer(Modifier.height(30.dp))
+    IosSectionCaption("Add an important memory")
+    OutlinedTextField(
+        value = form.newMemory,
+        onValueChange = { form.newMemory = it },
+        placeholder = { Text("Something Kenza should remember", color = IOSColors.SecondaryLabel) },
+        minLines = 2,
+        colors = memoryFieldColors(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+    Text("Belongs to", color = IOSColors.SecondaryLabel, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MemoryOwner.entries.forEach { owner ->
+            ChoiceChip(
+                label = ownerLabel(owner),
+                selected = form.newOwner == owner,
+                modifier = Modifier.weight(1f),
+            ) { form.newOwner = owner }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text("Type", color = IOSColors.SecondaryLabel, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(MemoryKind.FACT, MemoryKind.PREFERENCE, MemoryKind.PLAN, MemoryKind.RELATIONSHIP).forEach { kind ->
+            ChoiceChip(
+                label = kind.name.lowercase().replaceFirstChar { it.uppercase() },
+                selected = form.newKind == kind,
+                modifier = Modifier.weight(1f),
+            ) { form.newKind = kind }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Button(
+        onClick = onAdd,
+        enabled = form.newMemory.isNotBlank(),
+        colors = ButtonDefaults.buttonColors(containerColor = IOSColors.Blue),
+        modifier = Modifier.fillMaxWidth().height(46.dp),
+    ) {
+        Text("Remember this", color = Color.White)
+    }
 }
 
 @Composable
-private fun memoryFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedBorderColor = IOSColors.Blue,
-    unfocusedBorderColor = Color(0xFF3A3A3C),
-    cursorColor = IOSColors.Blue,
-)
-
-private fun ownerLabel(owner: MemoryOwner): String = when (owner) {
-    MemoryOwner.USER -> "Mohamed"
-    MemoryOwner.KENZA -> "Kenza"
-    MemoryOwner.SHARED -> "Shared"
+private fun RecentCallsSection(
+    calls: List<CallSummary>,
+    onDelete: (CallSummary) -> Unit,
+    onApprove: (CallSummary, MemoryItem) -> Unit,
+    onReject: (CallSummary, MemoryItem) -> Unit,
+) {
+    Spacer(Modifier.height(30.dp))
+    IosSectionCaption("Recent calls")
+    if (calls.isEmpty()) {
+        EmptyText("Call summaries will appear here after a real two-way call ends.")
+        return
+    }
+    calls.sortedByDescending { it.startedAt }.take(12).forEach { call ->
+        CallSummaryCard(
+            call = call,
+            onDelete = { onDelete(call) },
+            onApproveCandidate = { candidate -> onApprove(call, candidate) },
+            onRejectCandidate = { candidate -> onReject(call, candidate) },
+        )
+        Spacer(Modifier.height(10.dp))
+    }
 }
 
-private fun formatCallDate(timestamp: Long): String = SimpleDateFormat(
-    "EEE, MMM d • h:mm a",
-    Locale.getDefault(),
-).format(Date(timestamp))
+@Composable
+private fun DurableMemoriesSection(
+    items: List<MemoryItem>,
+    onCorrect: (MemoryItem) -> Unit,
+    onPin: (MemoryItem) -> Unit,
+    onDone: (MemoryItem) -> Unit,
+    onDelete: (MemoryItem) -> Unit,
+) {
+    Spacer(Modifier.height(24.dp))
+    IosSectionCaption("Durable memories")
+    val sorted = items.sortedByDescending { MemoryPolicy.score(it, System.currentTimeMillis()) }
+    if (sorted.isEmpty()) {
+        EmptyText("Important facts, preferences, plans and shared moments will collect here.")
+        return
+    }
+    sorted.forEach { item ->
+        MemoryCard(
+            item = item,
+            onCorrect = { onCorrect(item) },
+            onPin = { onPin(item) },
+            onDone = { onDone(item) },
+            onDelete = { onDelete(item) },
+        )
+        Spacer(Modifier.height(10.dp))
+    }
+}
 
-private fun formatDuration(seconds: Long): String {
-    val minutes = seconds / 60
-    val remaining = seconds % 60
-    return if (minutes > 0) "$minutes min $remaining sec" else "$remaining sec"
+@Composable
+private fun DangerZone(onRequestClear: () -> Unit) {
+    Spacer(Modifier.height(28.dp))
+    HorizontalDivider(color = IOSColors.Separator)
+    TextButton(onClick = onRequestClear, modifier = Modifier.fillMaxWidth()) {
+        Text("Delete all Kenza memory", color = IOSColors.Red)
+    }
+    Spacer(Modifier.height(40.dp))
+}
+
+@Composable
+private fun CorrectionDialog(form: MemoryFormState, onSave: (MemoryItem) -> Unit) {
+    val item = form.correctingMemory ?: return
+    AlertDialog(
+        onDismissRequest = { form.correctingMemory = null },
+        title = { Text("Correct memory") },
+        text = {
+            Column {
+                Text(
+                    "Replace the stored fact. The old wording is removed, not kept as a competing memory.",
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = form.correctionText,
+                    onValueChange = { form.correctionText = it },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { form.correctingMemory = null }) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = form.correctionText.isNotBlank(),
+                onClick = {
+                    onSave(item)
+                    form.correctingMemory = null
+                },
+            ) { Text("Save correction", color = IOSColors.Blue) }
+        },
+    )
+}
+
+@Composable
+private fun ClearMemoryDialog(form: MemoryFormState, onDeleteAll: () -> Unit) {
+    if (!form.showClearConfirm) return
+    AlertDialog(
+        onDismissRequest = { form.showClearConfirm = false },
+        title = { Text("Delete all memory?") },
+        text = { Text("This permanently removes profiles, summaries, plans and memories from this device.") },
+        dismissButton = {
+            TextButton(onClick = { form.showClearConfirm = false }) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDeleteAll()
+                form.showClearConfirm = false
+            }) { Text(DELETE_LABEL, color = IOSColors.Red) }
+        },
+    )
 }

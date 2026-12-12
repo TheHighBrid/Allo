@@ -1,6 +1,9 @@
 package com.kenza.callsim.voice
 
+
 import android.util.Log
+
+private const val UNKNOWN_VALUE = "unknown"
 
 /** Process-local diagnostics gate. CallViewModel refreshes it from the user's setting each session. */
 object LiveDiagnosticsGate {
@@ -26,14 +29,14 @@ data class EnhancedTurnMetrics(
     val playbackQueuePeakMs: Int = 0,
     val underrunsDelta: Int = 0,
     val totalTokenCount: Int? = null,
-    val route: String = "unknown",
-    val networkClass: String = "unknown",
+    val route: String = UNKNOWN_VALUE,
+    val networkClass: String = UNKNOWN_VALUE,
     val sessionAgeMs: Long = 0,
     val bargeInStartMs: Long? = null,
     val interruptionReceivedMs: Long? = null,
     val playbackStoppedMs: Long? = null,
     // Conversation flow metrics
-    val conversationPhase: String = "unknown",
+    val conversationPhase: String = UNKNOWN_VALUE,
     val turnPositionInDialog: Int = 0,
     val isBargeInTurn: Boolean = false,
     val userSpeechDurationMs: Long? = null,
@@ -82,6 +85,8 @@ data class LiveProviderTimingSnapshot(
  * Event timestamps stay in memory regardless of logging, but Logcat emission follows the existing
  * user-controlled diagnostics opt-in through [LiveDiagnosticsGate].
  */
+// Telemetry recorder intentionally exposes one mark function per measured event.
+@Suppress("TooManyFunctions")
 class LiveProviderTiming(
     private val tag: String,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
@@ -197,8 +202,8 @@ data class LiveTurnMetrics(
     val playbackQueuePeakMs: Int = 0,
     val underrunsDelta: Int = 0,
     val totalTokenCount: Int? = null,
-    val route: String = "unknown",
-    val networkClass: String = "unknown",
+    val route: String = UNKNOWN_VALUE,
+    val networkClass: String = UNKNOWN_VALUE,
     val sessionAgeMs: Long = 0,
     val bargeInStartMs: Long? = null,
     val interruptionReceivedMs: Long? = null,
@@ -297,7 +302,22 @@ class LiveSessionStats(private val sessionStartedMs: Long) {
     }
 }
 
-/** Content-free per-turn state. No method accepts transcript or media payloads. */
+/** Conversation-flow data captured when a turn completes. */
+data class FlowCompletion(
+    val route: String,
+    val sessionAgeMs: Long,
+    val conversationPhase: String = UNKNOWN_VALUE,
+    val isBargeInTurn: Boolean = false,
+    val userSpeechDurationMs: Long? = null,
+    val agentSpeechDurationMs: Long? = null,
+    val turnGapMs: Long? = null,
+)
+
+/**
+ * Content-free per-turn state. No method accepts transcript or media payloads.
+ */
+// Per-turn recorder keeps one synchronized state machine; splitting would duplicate ownership.
+@Suppress("TooManyFunctions")
 class LiveTurnTelemetry(
     private val enabled: Boolean,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
@@ -420,19 +440,11 @@ class LiveTurnTelemetry(
     /**
      * Enhanced complete with conversation flow context for improved realism tracking.
      */
-    @Synchronized fun completeWithFlow(
-        route: String,
-        sessionAgeMs: Long,
-        conversationPhase: String = "unknown",
-        isBargeInTurn: Boolean = false,
-        userSpeechDurationMs: Long? = null,
-        agentSpeechDurationMs: Long? = null,
-        turnGapMs: Long? = null,
-    ) {
+    @Synchronized fun completeWithFlow(completion: FlowCompletion) {
         val done = current.copy(
             turnCompleteMs = clockMs(),
-            route = route,
-            sessionAgeMs = sessionAgeMs,
+            route = completion.route,
+            sessionAgeMs = completion.sessionAgeMs,
         )
         
         // Create enhanced metrics for diagnostics
@@ -451,18 +463,18 @@ class LiveTurnTelemetry(
             playbackQueuePeakMs = done.playbackQueuePeakMs,
             underrunsDelta = done.underrunsDelta,
             totalTokenCount = done.totalTokenCount,
-            route = route,
+            route = completion.route,
             networkClass = done.networkClass,
-            sessionAgeMs = sessionAgeMs,
+            sessionAgeMs = completion.sessionAgeMs,
             bargeInStartMs = done.bargeInStartMs,
             interruptionReceivedMs = done.interruptionReceivedMs,
             playbackStoppedMs = done.playbackStoppedMs,
-            conversationPhase = conversationPhase,
+            conversationPhase = completion.conversationPhase,
             turnPositionInDialog = turnCount + 1,
-            isBargeInTurn = isBargeInTurn,
-            userSpeechDurationMs = userSpeechDurationMs,
-            agentSpeechDurationMs = agentSpeechDurationMs,
-            turnGapMs = turnGapMs
+            isBargeInTurn = completion.isBargeInTurn,
+            userSpeechDurationMs = completion.userSpeechDurationMs,
+            agentSpeechDurationMs = completion.agentSpeechDurationMs,
+            turnGapMs = completion.turnGapMs
         )
         
         if (enabled) {
@@ -531,31 +543,33 @@ internal object LiveTurnJson {
     }
 
     private fun StringBuilder.appendJsonValue(value: Any?) {
-        when (value) {
-            null -> append("null")
-            is Number, is Boolean -> append(value.toString())
-            else -> {
-                append('"')
-                value.toString().forEach { character ->
-                    when (character) {
-                        '\\' -> append("\\\\")
-                        '"' -> append("\\\"")
-                        '\b' -> append("\\b")
-                        '\u000C' -> append("\\f")
-                        '\n' -> append("\\n")
-                        '\r' -> append("\\r")
-                        '\t' -> append("\\t")
-                        else -> {
-                            if (character.code < 0x20) {
-                                append("\\u")
-                                append(character.code.toString(16).padStart(4, '0'))
-                            } else {
-                                append(character)
-                            }
-                        }
-                    }
-                }
-                append('"')
+        when {
+            value == null -> append("null")
+            value is Number || value is Boolean -> append(value.toString())
+            else -> appendEscaped(value.toString())
+        }
+    }
+
+    private fun StringBuilder.appendEscaped(value: String) {
+        append('"')
+        value.forEach { appendJsonChar(it) }
+        append('"')
+    }
+
+    private fun StringBuilder.appendJsonChar(character: Char) {
+        when (character) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\b' -> append("\\b")
+            '\u000C' -> append("\\f")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (character.code < 0x20) {
+                append("\\u")
+                append(character.code.toString(16).padStart(4, '0'))
+            } else {
+                append(character)
             }
         }
     }

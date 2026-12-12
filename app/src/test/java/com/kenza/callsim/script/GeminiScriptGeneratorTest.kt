@@ -1,5 +1,6 @@
 package com.kenza.callsim.script
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,11 +9,15 @@ import org.junit.Test
 
 class GeminiScriptGeneratorTest {
 
+    private companion object {
+        const val TEST_API_KEY = "test-key"
+    }
+
     @Test
     fun `generates a non-demo script through the configured Gemini model`() = runBlocking {
         val transport = RecordingTransport(Result.success("Hey, I was hoping I would catch you. [listening pause 3 seconds]"))
         val generator = GeminiScriptGenerator(
-            apiKey = "test-key",
+            apiKey = TEST_API_KEY,
             model = "gemini-test-model",
             transport = transport,
         )
@@ -42,7 +47,7 @@ class GeminiScriptGeneratorTest {
     @Test
     fun `turns a Gemini timeout into a recoverable Script Studio error`() = runBlocking {
         val generator = GeminiScriptGenerator(
-            apiKey = "test-key",
+            apiKey = TEST_API_KEY,
             transport = RecordingTransport(Result.failure(java.net.SocketTimeoutException("timeout"))),
         )
 
@@ -57,24 +62,21 @@ class GeminiScriptGeneratorTest {
     @Test
     fun `propagates cancellation so the editor can immediately leave its loading state`() = runBlocking {
         val generator = GeminiScriptGenerator(
-            apiKey = "test-key",
+            apiKey = TEST_API_KEY,
             transport = RecordingTransport(Result.failure(kotlinx.coroutines.CancellationException("cancelled"))),
         )
 
-        var thrown: Throwable? = null
-        try {
-            generator.generate(ScriptRequest(requestedMinutes = 10))
-        } catch (error: Throwable) {
-            thrown = error
-        }
+        val thrown = runCatching {
+            generator.generate(ScriptRequest(requestedMinutes = 10)).getOrThrow()
+        }.exceptionOrNull()
 
-        assertTrue(thrown is kotlinx.coroutines.CancellationException)
+        assertTrue(thrown is CancellationException)
     }
 
     @Test
     fun `rejects invalid requests before the Gemini transport is called`() = runBlocking {
         val transport = RecordingTransport(Result.success("This must not be used."))
-        val generator = GeminiScriptGenerator(apiKey = "test-key", transport = transport)
+        val generator = GeminiScriptGenerator(apiKey = TEST_API_KEY, transport = transport)
 
         val result = generator.generate(ScriptRequest(requestedMinutes = 8))
 

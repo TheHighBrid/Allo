@@ -20,6 +20,9 @@ class MemoryCompressor(
 
     val isEnabled: Boolean get() = summarize != null
 
+    // The summarizer is an injected boundary: provider and parsing failures must never escape
+    // into call teardown, so the catch is intentionally broad and logs only the type.
+    @Suppress("TooGenericExceptionCaught")
     suspend fun compress(coldItems: List<MemoryItem>): MemoryItem? {
         val summarizer = summarize ?: return null
         if (coldItems.isEmpty()) return null

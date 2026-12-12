@@ -17,6 +17,8 @@ internal data class ConversationRepairAction(
  * Tracks one pending agent question at a time and produces restrained repair cues only in response
  * to actual user input. Quiet time alone never generates a director turn or presence check.
  */
+// Repair decisions read one turn-state snapshot; splitting would duplicate that state.
+@Suppress("TooManyFunctions")
 internal class ConversationRepairEngine {
 
     private var agentTurnText = ""

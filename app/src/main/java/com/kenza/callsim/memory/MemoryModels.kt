@@ -1,9 +1,17 @@
 package com.kenza.callsim.memory
 
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+
+// JSON keys that are read and written in several places, so a typo cannot silently
+// desynchronize persistence from serialization.
+private const val JSON_CREATED_AT = "createdAt"
+private const val JSON_UPDATED_AT = "updatedAt"
+private const val JSON_DUE_AT = "dueAt"
+private const val JSON_STARTED_AT = "startedAt"
 
 /** Categories used to organize durable memory across calls. */
 enum class MemoryKind {
@@ -34,13 +42,13 @@ data class MemoryItem(
         put("kind", kind.name)
         put("owner", owner.name)
         put("text", text)
-        put("createdAt", createdAt)
-        put("updatedAt", updatedAt)
+        put(JSON_CREATED_AT, createdAt)
+        put(JSON_UPDATED_AT, updatedAt)
         put("importance", importance.coerceIn(1, 5))
         put("confidence", confidence.coerceIn(0.0, 1.0))
         put("done", done)
         put("pinned", pinned)
-        dueAt?.let { put("dueAt", it) }
+        dueAt?.let { put(JSON_DUE_AT, it) }
         sourceCallId?.let { put("sourceCallId", it) }
     }
 
@@ -52,10 +60,10 @@ data class MemoryItem(
             owner = runCatching { MemoryOwner.valueOf(o.optString("owner")) }
                 .getOrDefault(MemoryOwner.USER),
             text = o.optString("text").trim(),
-            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-            updatedAt = o.optLong("updatedAt", o.optLong("createdAt", System.currentTimeMillis())),
+            createdAt = o.optLong(JSON_CREATED_AT, System.currentTimeMillis()),
+            updatedAt = o.optLong(JSON_UPDATED_AT, o.optLong(JSON_CREATED_AT, System.currentTimeMillis())),
             importance = o.optInt("importance", 3).coerceIn(1, 5),
-            dueAt = if (o.has("dueAt") && !o.isNull("dueAt")) o.optLong("dueAt") else null,
+            dueAt = if (o.has(JSON_DUE_AT) && !o.isNull(JSON_DUE_AT)) o.optLong(JSON_DUE_AT) else null,
             done = o.optBoolean("done", false),
             confidence = o.optDouble("confidence", 1.0).coerceIn(0.0, 1.0),
             pinned = o.optBoolean("pinned", false),
@@ -84,7 +92,7 @@ data class CallSummary(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
-        put("startedAt", startedAt)
+        put(JSON_STARTED_AT, startedAt)
         put("endedAt", endedAt)
         put("summary", summary)
         put("mood", mood)
@@ -101,8 +109,8 @@ data class CallSummary(
     companion object {
         fun fromJson(o: JSONObject) = CallSummary(
             id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
-            startedAt = o.optLong("startedAt"),
-            endedAt = o.optLong("endedAt", o.optLong("startedAt")),
+            startedAt = o.optLong(JSON_STARTED_AT),
+            endedAt = o.optLong("endedAt", o.optLong(JSON_STARTED_AT)),
             summary = o.optString("summary"),
             mood = o.optString("mood"),
             highlights = o.optJSONArray("highlights").asStrings(),
@@ -131,7 +139,7 @@ data class PersonalityProfiles(
         put("relationshipProfile", relationshipProfile)
         put("ambitionsAndGoals", ambitionsAndGoals)
         put("boundariesAndContext", boundariesAndContext)
-        put("updatedAt", updatedAt)
+        put(JSON_UPDATED_AT, updatedAt)
     }
 
     companion object {
@@ -141,7 +149,7 @@ data class PersonalityProfiles(
             relationshipProfile = o.optString("relationshipProfile"),
             ambitionsAndGoals = o.optString("ambitionsAndGoals"),
             boundariesAndContext = o.optString("boundariesAndContext"),
-            updatedAt = o.optLong("updatedAt"),
+            updatedAt = o.optLong(JSON_UPDATED_AT),
         )
     }
 }
@@ -154,7 +162,7 @@ data class MemorySnapshot(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("schemaVersion", 3)
-        put("updatedAt", updatedAt)
+        put(JSON_UPDATED_AT, updatedAt)
         put("items", JSONArray().also { array -> items.forEach { array.put(it.toJson()) } })
         put("calls", JSONArray().also { array -> calls.forEach { array.put(it.toJson()) } })
         put("profiles", profiles.toJson())
@@ -165,7 +173,7 @@ data class MemorySnapshot(
             items = o.optJSONArray("items").asObjects(MemoryItem::fromJson),
             calls = o.optJSONArray("calls").asObjects(CallSummary::fromJson),
             profiles = PersonalityProfiles.fromJson(o.optJSONObject("profiles")),
-            updatedAt = o.optLong("updatedAt"),
+            updatedAt = o.optLong(JSON_UPDATED_AT),
         )
     }
 }

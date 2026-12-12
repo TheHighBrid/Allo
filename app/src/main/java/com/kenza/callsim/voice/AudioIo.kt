@@ -69,8 +69,28 @@ class MicRecorder(
         // The AudioRecord allocation may be larger, but each network write stays
         // exactly 40 ms so Gemini receives a smooth realtime stream.
         val chunkBytes = AudioConfig.INPUT_CHUNK_BYTES
-        val bufferSize = maxOf(minBuffer, chunkBytes * 2)
+        record = createRecord(maxOf(minBuffer, chunkBytes * 2))
+        if (record == null) {
+            onError("Microphone is unavailable (couldn't open an audio input).")
+            return
+        }
 
+        record?.audioSessionId?.let(::attachAudioEffects)
+
+        running = true
+        runCatching { record?.startRecording() }
+            .onFailure {
+                onError("Couldn't start the microphone: ${it.message}")
+                running = false
+                releaseAudioResources()
+            }
+        if (!running) return
+        startStreamingWorker(chunkBytes)
+    }
+
+    /** Tries the barge-in friendly sources in order and returns the first initialized record. */
+    @SuppressLint("MissingPermission")
+    private fun createRecord(bufferSize: Int): AudioRecord? {
         val sources = intArrayOf(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
             MediaRecorder.AudioSource.MIC,
@@ -87,45 +107,34 @@ class MicRecorder(
                 )
             }.getOrNull()
             if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
-                record = candidate
                 Log.i(TAG, "AudioRecord initialized with source=$source chunkMs=${GeminiLiveTuning.INPUT_CHUNK_MS}")
-                break
+                return candidate
             }
             runCatching { candidate?.release() }
         }
-        if (record == null) {
-            onError("Microphone is unavailable (couldn't open an audio input).")
-            return
+        return null
+    }
+
+    private fun attachAudioEffects(session: Int) {
+        if (AcousticEchoCanceler.isAvailable()) {
+            aec = runCatching {
+                AcousticEchoCanceler.create(session)?.apply { enabled = true }
+            }.getOrNull()
         }
-
-        record?.audioSessionId?.let { session ->
-            if (AcousticEchoCanceler.isAvailable()) {
-                aec = runCatching {
-                    AcousticEchoCanceler.create(session)?.apply { enabled = true }
-                }.getOrNull()
-            }
-            if (NoiseSuppressor.isAvailable()) {
-                ns = runCatching {
-                    NoiseSuppressor.create(session)?.apply { enabled = true }
-                }.getOrNull()
-            }
-            if (AutomaticGainControl.isAvailable()) {
-                agc = runCatching {
-                    AutomaticGainControl.create(session)?.apply { enabled = true }
-                }.getOrNull()
-            }
-            Log.i(TAG, "effects aec=${aec != null} ns=${ns != null} agc=${agc != null}")
+        if (NoiseSuppressor.isAvailable()) {
+            ns = runCatching {
+                NoiseSuppressor.create(session)?.apply { enabled = true }
+            }.getOrNull()
         }
+        if (AutomaticGainControl.isAvailable()) {
+            agc = runCatching {
+                AutomaticGainControl.create(session)?.apply { enabled = true }
+            }.getOrNull()
+        }
+        Log.i(TAG, "effects aec=${aec != null} ns=${ns != null} agc=${agc != null}")
+    }
 
-        running = true
-        runCatching { record?.startRecording() }
-            .onFailure {
-                onError("Couldn't start the microphone: ${it.message}")
-                running = false
-                releaseAudioResources()
-                return
-            }
-
+    private fun startStreamingWorker(chunkBytes: Int) {
         var announced = false
         worker = thread(name = "mic-recorder") {
             val buffer = ByteArray(chunkBytes)
@@ -224,6 +233,8 @@ internal object AudioPlaybackGate {
     }
 }
 
+// Player owns one AudioTrack lifecycle and its playback thread.
+@Suppress("TooManyFunctions")
 class PcmPlayer(
     private val sampleRate: Int = AudioConfig.SAMPLE_RATE,
     private val metrics: PlaybackMetrics = PlaybackMetrics.NOOP,
@@ -248,6 +259,16 @@ class PcmPlayer(
     fun start() {
         if (track != null) return
         AudioPlaybackGate.clear()
+        track = buildTrack()
+        tuneAndPlayTrack()
+        running = true
+        worker = thread(name = "pcm-playback", priority = Thread.MAX_PRIORITY) {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            playbackLoop()
+        }
+    }
+
+    private fun buildTrack(): AudioTrack {
         val minimumBuffer = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioConfig.CHANNEL_OUT,
@@ -255,7 +276,7 @@ class PcmPlayer(
         )
         val targetBuffer =
             sampleRate * GeminiLiveTuning.OUTPUT_BUFFER_MS / 1_000 * AudioConfig.BYTES_PER_SAMPLE
-        track = AudioTrack.Builder()
+        return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -272,6 +293,9 @@ class PcmPlayer(
             .setBufferSizeInBytes(maxOf(minimumBuffer, targetBuffer))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+    }
+
+    private fun tuneAndPlayTrack() {
         val requestedFrames = sampleRate * GeminiLiveTuning.OUTPUT_BUFFER_MS / 1_000
         val resized = runCatching { track?.setBufferSizeInFrames(requestedFrames) }.getOrNull()
         track?.play()
@@ -280,50 +304,58 @@ class PcmPlayer(
             "AudioTrack buffer frames requested=$requestedFrames actual=${track?.bufferSizeInFrames} " +
                 "capacity=${track?.bufferCapacityInFrames} resized=$resized underruns=${track?.underrunCount}",
         )
-        running = true
-        worker = thread(name = "pcm-playback", priority = Thread.MAX_PRIORITY) {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val tracker = PlaybackTurnTracker(metrics)
-            tracker.reset(headFrames(), track?.underrunCount ?: 0)
-            while (running) {
-                // While a turn's first sample is pending, poll so the head advance is noticed even
-                // when no further packets arrive (short replies).
-                val item = if (tracker.awaitingHeadAdvance) {
-                    runCatching { queue.poll(HEAD_POLL_MS, TimeUnit.MILLISECONDS) }.getOrNull()
-                } else {
-                    runCatching { queue.take() }.getOrNull()
-                }
-                if (item == null) {
-                    tracker.onHeadPosition(headFrames())
-                    continue
-                }
-                val pcm = item.pcm
-                if (pcm.isEmpty()) {
-                    val heardMs = tracker.heardMs(headFrames(), sampleRate)
-                    synchronized(trackLock) {
-                        runCatching {
-                            track?.pause()
-                            track?.flush()
-                            track?.play()
-                        }
-                    }
-                    tracker.reset(headFrames(), track?.underrunCount ?: 0)
-                    if (item.reportInterruption) metrics.onPlaybackStopped(heardMs)
-                    continue
-                }
-                var written = 0
-                synchronized(trackLock) {
-                    if (running && item.epoch == queueEpoch.get()) {
-                        if (!item.reaction) tracker.beforeWrite(item.turnStart, track?.underrunCount ?: 0)
-                        written = writeFully(pcm, item.epoch)
-                    }
-                }
-                tracker.afterWrite(written / AudioConfig.BYTES_PER_SAMPLE, headFrames())
-                if (item.epoch == queueEpoch.get()) {
-                    queuedBytes.updateAndGet { (it - pcm.size).coerceAtLeast(0) }
-                }
+    }
+
+    private fun playbackLoop() {
+        val tracker = PlaybackTurnTracker(metrics)
+        tracker.reset(headFrames(), track?.underrunCount ?: 0)
+        while (running) {
+            // While a turn's first sample is pending, poll so the head advance is noticed even
+            // when no further packets arrive (short replies).
+            val item = if (tracker.awaitingHeadAdvance) {
+                runCatching { queue.poll(HEAD_POLL_MS, TimeUnit.MILLISECONDS) }.getOrNull()
+            } else {
+                runCatching { queue.take() }.getOrNull()
+            }
+            if (item == null) {
+                tracker.onHeadPosition(headFrames())
+                continue
+            }
+            playQueued(tracker, item)
+        }
+    }
+
+    private fun playQueued(tracker: PlaybackTurnTracker, item: QueuedPcm) {
+        val pcm = item.pcm
+        if (pcm.isEmpty()) {
+            stopCurrentPlayback(tracker, item)
+            return
+        }
+        var written = 0
+        synchronized(trackLock) {
+            if (running && item.epoch == queueEpoch.get()) {
+                if (!item.reaction) tracker.beforeWrite(item.turnStart, track?.underrunCount ?: 0)
+                written = writeFully(pcm, item.epoch)
             }
         }
+        tracker.afterWrite(written / AudioConfig.BYTES_PER_SAMPLE, headFrames())
+        if (item.epoch == queueEpoch.get()) {
+            queuedBytes.updateAndGet { (it - pcm.size).coerceAtLeast(0) }
+        }
+    }
+
+    /** An empty packet is the interruption marker: flush the queue and report what was heard. */
+    private fun stopCurrentPlayback(tracker: PlaybackTurnTracker, item: QueuedPcm) {
+        val heardMs = tracker.heardMs(headFrames(), sampleRate)
+        synchronized(trackLock) {
+            runCatching {
+                track?.pause()
+                track?.flush()
+                track?.play()
+            }
+        }
+        tracker.reset(headFrames(), track?.underrunCount ?: 0)
+        if (item.reportInterruption) metrics.onPlaybackStopped(heardMs)
     }
 
     /** AudioTrack reports an unsigned 32-bit frame counter. */

@@ -7,11 +7,15 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** ElevenLabs Conversational AI provider (premium option, Kenza's cloned voice). */
+// One provider must own its socket, auth fallback and protocol handlers.
+@Suppress("TooManyFunctions")
 class ElevenLabsProvider(
     private val agentId: String,
     private val apiKey: String,
@@ -57,35 +61,45 @@ class ElevenLabsProvider(
             return
         }
 
-        Thread {
-            val url = try {
-                when (ElevenLabsAuth.classifyApiKey(key)) {
-                    ElevenLabsAuth.ApiKeyKind.EMPTY -> publicUrl(aid)
-                    ElevenLabsAuth.ApiKeyKind.KEY_ID_OR_INVALID -> {
-                        publicFallbackHint = ElevenLabsAuth.SECRET_KEY_HINT
-                        publicUrl(aid)
-                    }
-                    ElevenLabsAuth.ApiKeyKind.SECRET -> {
-                        try {
-                            fetchSignedUrl(aid, key)
-                        } catch (e: InvalidElevenLabsApiKeyException) {
-                            Log.w(TAG, "ElevenLabs API key rejected; trying public agent connection")
-                            publicFallbackHint = ElevenLabsAuth.SECRET_KEY_HINT
-                            publicUrl(aid)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "signed url failed", e)
-                if (isLifecycleActive(epoch)) {
-                    listener.onClosed(sanitizeStartFailure(e), fatal = true)
-                }
-                return@Thread
-            }
-            // A signed-URL request may outlive a hang-up. Never resurrect a stopped session.
-            if (!isLifecycleActive(epoch)) return@Thread
-            connect(url, epoch)
-        }.start()
+        Thread { openSession(epoch, aid, key) }.start()
+    }
+
+    private fun openSession(epoch: Long, aid: String, key: String) {
+        val url = try {
+            resolveUrl(aid, key)
+        } catch (failure: IOException) {
+            failStart(epoch, failure)
+            return
+        } catch (failure: JSONException) {
+            failStart(epoch, failure)
+            return
+        } catch (failure: IllegalStateException) {
+            failStart(epoch, failure)
+            return
+        }
+        // A signed-URL request may outlive a hang-up. Never resurrect a stopped session.
+        if (!isLifecycleActive(epoch)) return
+        connect(url, epoch)
+    }
+
+    private fun resolveUrl(aid: String, key: String): String = when (ElevenLabsAuth.classifyApiKey(key)) {
+        ElevenLabsAuth.ApiKeyKind.EMPTY -> publicUrl(aid)
+        ElevenLabsAuth.ApiKeyKind.KEY_ID_OR_INVALID -> {
+            publicFallbackHint = ElevenLabsAuth.SECRET_KEY_HINT
+            publicUrl(aid)
+        }
+        ElevenLabsAuth.ApiKeyKind.SECRET -> try {
+            fetchSignedUrl(aid, key)
+        } catch (rejected: InvalidElevenLabsApiKeyException) {
+            Log.w(TAG, "ElevenLabs API key rejected; trying public agent connection")
+            publicFallbackHint = ElevenLabsAuth.SECRET_KEY_HINT
+            publicUrl(aid)
+        }
+    }
+
+    private fun failStart(epoch: Long, failure: Exception) {
+        Log.e(TAG, "signed url failed", failure)
+        if (isLifecycleActive(epoch)) listener.onClosed(sanitizeStartFailure(failure), fatal = true)
     }
 
     private fun isLifecycleActive(epoch: Long): Boolean =

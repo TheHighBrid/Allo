@@ -7,6 +7,11 @@ import org.junit.Test
 
 class KenzaContextAssemblerTest {
 
+    private companion object {
+        const val PERSONA_NAME = "Kenza"
+        const val SELECTED_ID = "selected"
+    }
+
     @Test
     fun `script query retrieves matching memory and excludes unrelated memory`() {
         val now = 1_800_000_000_000L
@@ -24,9 +29,11 @@ class KenzaContextAssemblerTest {
 
         val context = KenzaContextAssembler.assemble(
             snapshot = snapshot,
-            personaName = "Kenza",
-            now = now,
-            queryText = "Melato collection work launch",
+            request = ContextRequest(
+                personaName = PERSONA_NAME,
+                now = now,
+                queryText = "Melato collection work launch",
+            ),
         )
 
         assertEquals(listOf("work"), context.memoryIdsUsed)
@@ -39,20 +46,22 @@ class KenzaContextAssemblerTest {
         val now = 1_800_000_000_000L
         val snapshot = MemorySnapshot(
             items = listOf(
-                memory("selected", "A deliberately selected shared memory", now),
+                memory(SELECTED_ID, "A deliberately selected shared memory", now),
                 memory("other", "A football conversation", now),
             ),
         )
 
         val context = KenzaContextAssembler.assemble(
             snapshot = snapshot,
-            personaName = "Kenza",
-            now = now,
-            queryText = "fashion design",
-            selectedMemoryIds = setOf("selected"),
+            request = ContextRequest(
+                personaName = PERSONA_NAME,
+                now = now,
+                queryText = "fashion design",
+                selectedMemoryIds = setOf(SELECTED_ID),
+            ),
         )
 
-        assertEquals(listOf("selected"), context.memoryIdsUsed)
+        assertEquals(listOf(SELECTED_ID), context.memoryIdsUsed)
     }
 
     @Test
@@ -71,9 +80,7 @@ class KenzaContextAssemblerTest {
 
         val context = KenzaContextAssembler.assemble(
             snapshot = snapshot,
-            personaName = "Kenza",
-            now = now,
-            maxMemories = 5,
+            request = ContextRequest(personaName = PERSONA_NAME, now = now, maxMemories = 5),
         )
 
         assertEquals(5, context.retrievedMemories.size)
