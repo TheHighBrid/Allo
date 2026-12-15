@@ -33,7 +33,7 @@ class GeminiLiveProvider(
         private const val CONSTRAINED_METHOD = "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
         const val OUTPUT_SAMPLE_RATE = 24_000
         /** Consumer AI Studio Live native-audio model (affective dialog, low latency). */
-        const val DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-09-2025"
+        const val DEFAULT_MODEL = "gemini-3.1-flash-live-preview"
         const val DEFAULT_VOICE = "Kore"
     }
 
