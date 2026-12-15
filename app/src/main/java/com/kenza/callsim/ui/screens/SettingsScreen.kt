@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kenza.callsim.voice.GeminiLiveProvider
 import com.kenza.callsim.config.ProviderType
 import com.kenza.callsim.config.SettingsData
 import com.kenza.callsim.ui.components.IosFooterNote
@@ -134,7 +135,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Field("Model (advanced)", geminiModel, { geminiModel = it },
-                "gemini-3.1-flash-live-preview",
+                GeminiLiveProvider.DEFAULT_MODEL,
                 "The default model prioritizes fast turn-taking. Only change this when testing another supported Gemini Live model.")
         } else {
             Field("Agent ID", agentId, { agentId = it },
