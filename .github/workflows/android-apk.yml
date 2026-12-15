@@ -79,6 +79,14 @@ jobs:
       - name: Build debug APK for compile validation
         run: ./gradlew assembleDebug
 
+      - name: Upload Visual Engine test APK
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/allo-visual-engine-2'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Allo-Visual-Engine-2-preview
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       - name: Restore permanent Allo signing key
         if: github.event_name == 'workflow_dispatch'
         env:

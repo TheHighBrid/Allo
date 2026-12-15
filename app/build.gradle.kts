@@ -82,6 +82,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Install the Visual Engine preview alongside the released app.
+            applicationIdSuffix = ".visualpreview"
+        }
         release {
             buildConfigField("String", "GEMINI_API_KEY", "\"\"")
             buildConfigField("String", "ELEVENLABS_API_KEY", "\"\"")

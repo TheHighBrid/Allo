@@ -7,8 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import com.kenza.callsim.R
 
 // iOS system palette used across the call UI - perfectly matching iOS 17+ Phone app
 object IOSColors {
@@ -99,8 +102,23 @@ object IOSColors {
     )
 }
 
-// iOS SF Pro font family approximation
-val IOSFontFamily = FontFamily.SansSerif
+// Missing glyphs, including Arabic, use Android's system font fallback.
+val IOSFontFamily = FontFamily(
+    listOf(
+        FontWeight.Thin,
+        FontWeight.Light,
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold,
+    ).map { weight ->
+        Font(
+            resId = R.font.inter_variable,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+        )
+    },
+)
 
 private val DarkColors = darkColorScheme(
     primary = IOSColors.Green,
@@ -119,7 +137,7 @@ private val DarkColors = darkColorScheme(
     outlineVariant = IOSColors.Separator.copy(alpha = 0.5f),
 )
 
-// iOS-style typography matching SF Pro font metrics
+// Allo typography for call controls, navigation, and content.
 val IOSTypography = androidx.compose.material3.Typography(
     displayLarge = TextStyle(
         fontFamily = IOSFontFamily,
