@@ -96,7 +96,7 @@ fun InCallScreen(
             statusLine(state), 
             color = IOSColors.SecondaryLabel, 
             fontSize = 17.sp,
-            style = IOSTypography.bodyLarge
+            style = IOSTypography.bodyLarge.copy(fontFeatureSettings = "tnum"),
         )
 
         if (state.phase == CallPhase.ACTIVE) {

@@ -5,24 +5,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,20 +20,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kenza.callsim.call.CallPhase
 import com.kenza.callsim.call.CallViewModel
+import com.kenza.callsim.ui.components.AlloGlassTabBar
+import com.kenza.callsim.ui.effects.rememberGlassBackdrop
 import com.kenza.callsim.ui.screens.HomeScreen
 import com.kenza.callsim.ui.screens.InCallScreen
 import com.kenza.callsim.ui.screens.IncomingCallBanner
@@ -201,11 +185,24 @@ private fun TopLevelTabs(
     onOpenScriptStudio: () -> Unit,
     interactive: Boolean = true,
 ) {
-    Column(Modifier.fillMaxSize().background(IOSColors.GroupedBackground)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+    val backdrop = rememberGlassBackdrop()
+    Column(
+        modifier = Modifier.fillMaxSize().background(IOSColors.GroupedBackground),
+        verticalArrangement = Arrangement.spacedBy((-18).dp),
+    ) {
+        val page = Modifier.weight(1f).fillMaxWidth()
+        Box(
+            (backdrop?.source(page) ?: page).background(
+                Brush.verticalGradient(
+                    listOf(IOSColors.GroupedBackground, IOSColors.CallScreenMid),
+                    startY = 0f,
+                ),
+            ),
+        ) {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
+                modifier = Modifier.fillMaxSize().padding(bottom = 18.dp),
                 label = "topLevelTab",
             ) { tab ->
                 when (tab) {
@@ -226,58 +223,12 @@ private fun TopLevelTabs(
                 }
             }
         }
-        IOSBottomBar(selectedTab = selectedTab, onSelectTab = onSelectTab, enabled = interactive)
-    }
-}
-
-@Composable
-private fun IOSBottomBar(
-    selectedTab: AppTab,
-    onSelectTab: (AppTab) -> Unit,
-    enabled: Boolean,
-) {
-    val items = listOf(
-        AppTab.CALL to ("Call" to Icons.Filled.Phone),
-        AppTab.SCHEDULE to ("Schedule" to Icons.Filled.CalendarMonth),
-        AppTab.MEMORY to ("Memory" to Icons.Filled.Memory),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(IOSColors.SecondaryBackground.copy(alpha = 0.97f))
-            .navigationBarsPadding()
-            .height(72.dp)
-            .padding(horizontal = 30.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items.forEach { (tab, descriptor) ->
-            val selected = tab == selectedTab
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(enabled = enabled, role = Role.Button, onClick = { onSelectTab(tab) })
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = descriptor.first
-                    }
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Icon(
-                    imageVector = descriptor.second,
-                    contentDescription = null,
-                    tint = if (selected) IOSColors.Blue else IOSColors.TertiaryLabel,
-                    modifier = Modifier.size(22.dp),
-                )
-                Text(
-                    text = descriptor.first,
-                    color = if (selected) IOSColors.Blue else IOSColors.TertiaryLabel,
-                    fontSize = 11.sp,
-                )
-            }
-        }
+        AlloGlassTabBar(
+            selectedTab = selectedTab,
+            onSelectTab = onSelectTab,
+            enabled = interactive,
+            backdrop = backdrop,
+        )
     }
 }
 
