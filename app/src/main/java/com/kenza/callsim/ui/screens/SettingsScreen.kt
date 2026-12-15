@@ -134,7 +134,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Field("Model (advanced)", geminiModel, { geminiModel = it },
-                "gemini-2.5-flash-native-audio-preview-09-2025",
+                "gemini-3.1-flash-live-preview",
                 "The default model prioritizes fast turn-taking. Only change this when testing another supported Gemini Live model.")
         } else {
             Field("Agent ID", agentId, { agentId = it },
