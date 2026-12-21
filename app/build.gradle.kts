@@ -138,5 +138,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json classes are framework stubs in local JVM tests. Use the reference
     // implementation only on the test classpath so production serialization can be round-tripped.
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 }
