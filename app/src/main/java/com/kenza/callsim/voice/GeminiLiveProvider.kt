@@ -426,18 +426,24 @@ class GeminiLiveProvider(
         val lifecycle = lifecycleEpoch.get()
         thread(name = "gemini-go-away") {
             val deadline = System.nanoTime() + delayMs * 1_000_000L
-            while (isLifecycleActive(lifecycle) && isCurrent(connectionId) && goAwayPending) {
+            var shouldContinue = true
+            while (shouldContinueGoAwayResume(shouldContinue, lifecycle, connectionId)) {
                 val expired = System.nanoTime() >= deadline
                 if (LiveReconnectPolicy.canRotate(latestSessionHandle != null, checkpointCurrent,
                         callerSpeaking, modelGenerating, expired)) {
                     resumeConnection(connectionId, lifecycle, planned = true)
-                    break
+                    shouldContinue = false
+                } else if (expired) {
+                    shouldContinue = false  // No checkpoint: let closure trigger the normal recovery path.
+                } else {
+                    Thread.sleep(LiveReconnectPolicy.POLL_MS)
                 }
-                if (expired) break  // No checkpoint: let closure trigger the normal recovery path.
-                Thread.sleep(LiveReconnectPolicy.POLL_MS)
             }
         }
     }
+
+    private fun shouldContinueGoAwayResume(shouldContinue: Boolean, lifecycle: Long, connectionId: Int): Boolean =
+        shouldContinue && isLifecycleActive(lifecycle) && isCurrent(connectionId) && goAwayPending
 
     internal fun parseGoAwayDelayMs(value: Any?): Long = LiveReconnectPolicy.goAwayDelayMs(value)
 

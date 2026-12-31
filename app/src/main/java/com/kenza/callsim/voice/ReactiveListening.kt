@@ -32,13 +32,13 @@ internal class ReactiveListening(
     }
 
     @Synchronized fun agentText(text: String) {
-        candidateText = append(candidateText, text)
+        candidateText = appendText(candidateText, text)
     }
 
     @Synchronized fun complete(interrupted: Boolean) {
         val text = candidateText.lowercase().replace(Regex("""[^a-z]"""), "")
         if (shouldCacheQuietReaction(interrupted, text)) {
-            cached = quiet(capture.toByteArray())
+            cached = quietPcm(capture.toByteArray())
         }
         capture.reset()
         candidateText = ""
@@ -55,7 +55,7 @@ internal class ReactiveListening(
         playedThisMonologue = false
     }
 
-    @Synchronized fun userText(text: String) { userText = append(userText, text) }
+    @Synchronized fun userText(text: String) { userText = appendText(userText, text) }
 
     @Synchronized fun reaction(nowMs: Long, safeRoute: Boolean, neutralContext: Boolean): ByteArray? {
         if (shouldSkipReaction(nowMs, safeRoute, neutralContext)) return null
@@ -72,19 +72,19 @@ internal class ReactiveListening(
         playedThisMonologue = true
         nextAllowedMs = nowMs + cooldownMs()
     }
+}
 
-    private fun append(old: String, fragment: String): String {
-        if (fragment.isBlank() || old.endsWith(fragment)) return old
-        return if (fragment.startsWith(old)) fragment.takeLast(240) else (old + " " + fragment).takeLast(240)
-    }
+private fun appendText(old: String, fragment: String): String {
+    if (fragment.isBlank() || old.endsWith(fragment)) return old
+    return if (fragment.startsWith(old)) fragment.takeLast(240) else (old + " " + fragment).takeLast(240)
+}
 
-    private fun quiet(pcm: ByteArray): ByteArray {
-        val output = pcm.copyOf()
-        for (i in 0 until pcm.size - 1 step 2) {
-            val value = ((pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8)).toShort().toInt() / 10
-            output[i] = value.toByte()
-            output[i + 1] = (value shr 8).toByte()
-        }
-        return output
+private fun quietPcm(pcm: ByteArray): ByteArray {
+    val output = pcm.copyOf()
+    for (i in 0 until pcm.size - 1 step 2) {
+        val value = ((pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8)).toShort().toInt() / 10
+        output[i] = value.toByte()
+        output[i + 1] = (value shr 8).toByte()
     }
+    return output
 }

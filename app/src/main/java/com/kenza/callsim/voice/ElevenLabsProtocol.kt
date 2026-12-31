@@ -36,41 +36,62 @@ internal sealed class ElevenLabsServerEvent {
 
         private fun parseMetadata(json: JSONObject): ElevenLabsServerEvent =
             json.optJSONObject("conversation_initiation_metadata_event").let {
-                Metadata(it.string("agent_output_audio_format"), it.string("user_input_audio_format"))
+                Metadata(
+                    it.optString("agent_output_audio_format").orEmpty(),
+                    it.optString("user_input_audio_format").orEmpty(),
+                )
             }
 
         private fun parseAudio(json: JSONObject): ElevenLabsServerEvent =
             json.optJSONObject("audio_event").let { it ->
                 val isFinal = it?.optBoolean("is_final", false) ?: false
-                Audio(it.string("audio_base_64"), it.intOrNull(EVENT_ID), isFinal)
+                val eventId = if (it.has(EVENT_ID) && !it.isNull(EVENT_ID)) it.optInt(EVENT_ID) else null
+                Audio(it.optString("audio_base_64"), eventId, isFinal)
             }
 
         private fun parseUserTranscript(json: JSONObject): ElevenLabsServerEvent =
-            UserTranscript(json.optJSONObject("user_transcription_event").string("user_transcript"))
+            UserTranscript(
+                json.optJSONObject("user_transcription_event")
+                    ?.optString("user_transcript")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: ""
+            )
 
         private fun parseAgentResponse(json: JSONObject): ElevenLabsServerEvent =
-            AgentResponse(json.optJSONObject("agent_response_event").string("agent_response"))
+            AgentResponse(
+                json.optJSONObject("agent_response_event")
+                    ?.optString("agent_response")
+                    ?.takeIf { it.isNotBlank() }
+                    ?: ""
+            )
 
         private fun parseAgentResponseCorrection(json: JSONObject): ElevenLabsServerEvent =
             json.optJSONObject("agent_response_correction_event").let {
-                AgentResponseCorrection(it.string("original_agent_response"), it.string("corrected_agent_response"))
+                AgentResponseCorrection(
+                    it.optString("original_agent_response").orEmpty(),
+                    it.optString("corrected_agent_response").orEmpty(),
+                )
             }
 
         private fun parseAgentResponseComplete(json: JSONObject): ElevenLabsServerEvent =
-            AgentResponseComplete(json.optJSONObject("agent_response_complete_event").intOrNull(EVENT_ID))
+            AgentResponseComplete(
+                json.optJSONObject("agent_response_complete_event")
+                    ?.let { if (it.has(EVENT_ID) && !it.isNull(EVENT_ID)) it.optInt(EVENT_ID) else null }
+            )
 
         private fun parseInterruption(json: JSONObject): ElevenLabsServerEvent =
-            Interruption(json.optJSONObject("interruption_event").intOrNull(EVENT_ID))
+            Interruption(
+                json.optJSONObject("interruption_event")
+                    ?.let { if (it.has(EVENT_ID) && !it.isNull(EVENT_ID)) it.optInt(EVENT_ID) else null }
+            )
 
         private fun parsePing(json: JSONObject): ElevenLabsServerEvent =
-            json.optJSONObject("ping_event").intOrNull(EVENT_ID)?.let(::Ping) ?: Other(json.optString("type"))
+            json.optJSONObject("ping_event")
+                ?.let { if (it.has(EVENT_ID) && !it.isNull(EVENT_ID)) it.optInt(EVENT_ID) else null }
+                ?.let(::Ping)
+                ?: Other(json.optString("type"))
 
         private const val EVENT_ID = "event_id"
-
-        private fun JSONObject?.string(name: String): String = this?.optString(name).orEmpty()
-
-        private fun JSONObject?.intOrNull(name: String): Int? =
-            if (this != null && has(name) && !isNull(name)) optInt(name) else null
     }
 }
 

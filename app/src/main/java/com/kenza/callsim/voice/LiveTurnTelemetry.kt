@@ -415,10 +415,13 @@ class TranscriptAssembler {
         ): Boolean {
             for (index in entries.indices.reversed()) {
                 val (role, text) = entries[index]
-                if (role != "agent") continue
-                val fixed = replaceLast(text, original, corrected) ?: continue
-                if (fixed.isBlank()) entries.removeAt(index) else entries[index] = role to fixed
-                return true
+                if (role == "agent") {
+                    val fixed = replaceLast(text, original, corrected)
+                    if (fixed != null) {
+                        if (fixed.isBlank()) entries.removeAt(index) else entries[index] = role to fixed
+                        return true
+                    }
+                }
             }
             return false
         }

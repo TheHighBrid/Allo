@@ -31,27 +31,26 @@ object TtsTextTransformer {
                 val pause = pauseMs(directionOnly)
                 if (pause != null) pendingPauseMs += pause
                 else pendingPerformance += directionOnly
-                continue
-            }
-
-            var spoken = line
-            INLINE_DIRECTION.findAll(line).forEach { match ->
-                val direction = match.groupValues[1].trim()
-                val pause = pauseMs(direction)
-                if (pause != null) pendingPauseMs += pause
-                else pendingPerformance += direction
-            }
-            spoken = INLINE_DIRECTION.replace(spoken, " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            if (spoken.isNotBlank()) {
-                output += TtsPreparedBlock(
-                    spokenText = spoken,
-                    pauseBeforeMs = pendingPauseMs,
-                    performanceDirections = pendingPerformance.toList(),
-                )
-                pendingPauseMs = 0L
-                pendingPerformance.clear()
+            } else {
+                var spoken = line
+                INLINE_DIRECTION.findAll(line).forEach { match ->
+                    val direction = match.groupValues[1].trim()
+                    val pause = pauseMs(direction)
+                    if (pause != null) pendingPauseMs += pause
+                    else pendingPerformance += direction
+                }
+                spoken = INLINE_DIRECTION.replace(spoken, " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (spoken.isNotBlank()) {
+                    output += TtsPreparedBlock(
+                        spokenText = spoken,
+                        pauseBeforeMs = pendingPauseMs,
+                        performanceDirections = pendingPerformance.toList(),
+                    )
+                    pendingPauseMs = 0L
+                    pendingPerformance.clear()
+                }
             }
         }
 

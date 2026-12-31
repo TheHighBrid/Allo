@@ -182,32 +182,7 @@ object MemoryExtractor {
         val array = root.optJSONArray("memories") ?: JSONArray()
 
         for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val text = item.optString("text").trim().replace(Regex("\\s+"), " ").take(500)
-            if (text.isEmpty()) continue
-            val kind = runCatching {
-                MemoryKind.valueOf(item.optString("kind", "FACT").uppercase())
-            }.getOrDefault(MemoryKind.FACT)
-                // NARRATIVE is reserved for MemoryCompressor output; extraction never produces one.
-                .let { if (it == MemoryKind.NARRATIVE) MemoryKind.FACT else it }
-            val owner = runCatching {
-                MemoryOwner.valueOf(item.optString("owner", "USER").uppercase())
-            }.getOrDefault(MemoryOwner.USER)
-            val dueAt = if (item.has("dueInDays")) {
-                now + item.optInt("dueInDays").coerceIn(-365, 3650) * 86_400_000L
-            } else null
-
-            memories += MemoryItem(
-                id = UUID.randomUUID().toString(),
-                kind = kind,
-                owner = owner,
-                text = text,
-                createdAt = now,
-                updatedAt = now,
-                importance = item.optInt("importance", 3).coerceIn(1, 5),
-                confidence = item.optDouble("confidence", 0.8).coerceIn(0.0, 1.0),
-                dueAt = dueAt,
-            )
+            parseMemoryItem(array.optJSONObject(index), now)?.let { memories += it }
         }
 
         return ExtractionResult(
@@ -218,6 +193,32 @@ object MemoryExtractor {
             followUp = root.optString("followUp").takeIf { it.isNotBlank() },
             followUpDelayHours = root.optInt("followUpDelayHours", -1).takeIf { it in 1..720 },
             memories = memories,
+        )
+    }
+
+    private fun parseMemoryItem(item: JSONObject?, now: Long): MemoryItem? = item?.let {
+        val text = it.optString("text").trim().replace(Regex("\\s+"), " ").take(500)
+        if (text.isEmpty()) return null
+        val kind = runCatching {
+            MemoryKind.valueOf(it.optString("kind", "FACT").uppercase())
+        }.getOrDefault(MemoryKind.FACT)
+            .let { if (it == MemoryKind.NARRATIVE) MemoryKind.FACT else it }
+        val owner = runCatching {
+            MemoryOwner.valueOf(it.optString("owner", "USER").uppercase())
+        }.getOrDefault(MemoryOwner.USER)
+        val dueAt = if (it.has("dueInDays")) {
+            now + it.optInt("dueInDays").coerceIn(-365, 3650) * 86_400_000L
+        } else null
+        MemoryItem(
+            id = UUID.randomUUID().toString(),
+            kind = kind,
+            owner = owner,
+            text = text,
+            createdAt = now,
+            updatedAt = now,
+            importance = it.optInt("importance", 3).coerceIn(1, 5),
+            confidence = it.optDouble("confidence", 0.8).coerceIn(0.0, 1.0),
+            dueAt = dueAt,
         )
     }
 
