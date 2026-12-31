@@ -180,7 +180,7 @@ class GeminiRestScriptTransport(
                     .build()
 
                 http.newCall(request).execute().use { response ->
-                    val body = response.body.string()
+                    val body = response.body?.string() ?: error("Gemini response body was null")
                     if (!response.isSuccessful) {
                         throw IllegalStateException("Gemini request failed (HTTP ${response.code}). Check Settings and try again.")
                     }

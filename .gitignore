@@ -20,3 +20,7 @@ keystore.properties
 *.jks
 *.keystore
 *.p12
+
+# CI logs and Codacy config — not source code
+docs/logs_*/
+.codacy/

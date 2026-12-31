@@ -35,7 +35,7 @@ class WeatherTriggerProvider(
         return try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) return null
-                parseCondition(response.body.string())
+                parseCondition(response.body?.string() ?: return null)
             }
         } catch (e: IOException) {
             // The URL carries the API key, so only the exception type is logged.
