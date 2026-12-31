@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -152,70 +153,6 @@ private fun IncomingCallShortcuts(onDecline: () -> Unit) {
  * The active app remains visible beneath this glass banner.
  */
 @Composable
-fun IncomingCallBanner(
-    state: CallUiState,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
-) {
-    val shape = RoundedCornerShape(30.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .shadow(elevation = 22.dp, shape = shape, clip = false)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xE83B3B40),
-                        Color(0xE2212125)
-                    )
-                )
-            )
-            .border(0.7.dp, GlassStroke, shape)
-            .padding(start = 12.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Avatar(name = state.contactName, size = 46)
-        Spacer(Modifier.size(11.dp))
-
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = state.contactName,
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.2).sp,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = "Incoming call",
-                color = Color.White.copy(alpha = 0.62f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Normal
-            )
-        }
-
-        BannerCallButton(
-            background = IOSColors.Red,
-            icon = Icons.Filled.CallEnd,
-            contentDescription = "Decline",
-            onClick = onDecline
-        )
-        Spacer(Modifier.size(8.dp))
-        BannerCallButton(
-            background = IOSColors.Green,
-            icon = Icons.Filled.Call,
-            contentDescription = "Answer",
-            onClick = onAccept
-        )
-    }
-}
-
-@Composable
 private fun SlideToAnswer(onAccept: () -> Unit) {
     val density = LocalDensity.current
     val knobSize = 62.dp
@@ -343,30 +280,6 @@ private fun GlassShortcut(
             text = label,
             color = Color.White.copy(alpha = 0.86f),
             fontSize = 12.sp
-        )
-    }
-}
-
-@Composable
-private fun BannerCallButton(
-    background: Color,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(background)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(24.dp)
         )
     }
 }

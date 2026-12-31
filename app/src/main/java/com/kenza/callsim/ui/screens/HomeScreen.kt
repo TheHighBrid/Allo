@@ -78,49 +78,63 @@ fun HomeScreen(
                 )
             )
     ) {
-        val isCompactHeight = maxHeight < 760.dp
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp)
-            .let { baseModifier ->
-                if (isCompactHeight) {
-                    baseModifier.verticalScroll(rememberScrollState())
-                } else {
-                    baseModifier
-                }
-            }
-
-        Column(
-            modifier = contentModifier,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            HomeHeader(actions)
-            Spacer(Modifier.height(18.dp))
-            ConnectionStatus(isConfigured = state.isConfigured)
-            Spacer(Modifier.height(14.dp))
-            ScriptStudioEntryCard(actions.onOpenScriptStudio)
-            Spacer(Modifier.height(8.dp))
-            DialedNumberDisplay(state)
-            if (!state.isConfigured) DemoNotice()
-            Spacer(Modifier.height(8.dp))
-            Keypad(
-                onKey = actions.onDigit,
-                keyBackground = IOSColors.KeypadBackground,
-                modifier = Modifier.widthIn(max = 360.dp)
-            )
-            Spacer(Modifier.height(24.dp))
-            HomeCallRow(state, actions)
-            Spacer(
-                if (isCompactHeight) {
-                    Modifier.height(1.dp)
-                } else {
-                    Modifier.height(1.dp).weight(1f)
-                }
-            )
-            SimulateIncomingButton(actions.onSimulateIncoming)
-            Spacer(Modifier.height(40.dp))
-        }
+        HomeBody(state = state, actions = actions, isCompactHeight = maxHeight < 760.dp)
     }
+}
+
+@Composable
+private fun HomeBody(
+    state: CallUiState,
+    actions: HomeActions,
+    isCompactHeight: Boolean,
+) {
+    val contentModifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 24.dp)
+        .let { baseModifier ->
+            if (isCompactHeight) {
+                baseModifier.verticalScroll(rememberScrollState())
+            } else {
+                baseModifier
+            }
+        }
+
+    Column(
+        modifier = contentModifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        HomeHeader(actions)
+        Spacer(Modifier.height(18.dp))
+        ConnectionStatus(isConfigured = state.isConfigured)
+        Spacer(Modifier.height(14.dp))
+        ScriptStudioEntryCard(actions.onOpenScriptStudio)
+        Spacer(Modifier.height(8.dp))
+        DialedNumberDisplay(state)
+        if (!state.isConfigured) DemoNotice()
+        Spacer(Modifier.height(8.dp))
+        DialPad(state, actions)
+        HomeCallRow(state, actions)
+        Spacer(
+            if (isCompactHeight) {
+                Modifier.height(1.dp)
+            } else {
+                Modifier.height(1.dp).weight(1f)
+            }
+        )
+        SimulateIncomingButton(actions.onSimulateIncoming)
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun DialPad(state: CallUiState, actions: HomeActions) {
+    Spacer(Modifier.height(8.dp))
+    Keypad(
+        onKey = actions.onDigit,
+        keyBackground = IOSColors.KeypadBackground,
+        modifier = Modifier.widthIn(max = 360.dp)
+    )
+    Spacer(Modifier.height(24.dp))
 }
 
 @Composable
@@ -148,37 +162,6 @@ private fun HomeHeader(actions: HomeActions) {
 }
 
 @Composable
-private fun ScriptStudioEntryCard(onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(IOSColors.SecondaryBackground)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = "Open Script Studio" }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Edit,
-            contentDescription = null,
-            tint = IOSColors.Blue,
-            modifier = Modifier.size(22.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text("Script Studio", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Create and edit a one-sided call script",
-                color = IOSColors.SecondaryLabel,
-                fontSize = 12.sp,
-            )
-        }
-        Text("Open", color = IOSColors.Blue, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
 private fun DialedNumberDisplay(state: CallUiState) {
     Box(
         modifier = Modifier
@@ -195,17 +178,6 @@ private fun DialedNumberDisplay(state: CallUiState) {
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-@Composable
-private fun DemoNotice() {
-    Text(
-        text = "Calls use a guided demo until a voice provider is connected in Settings.",
-        color = IOSColors.SecondaryLabel,
-        fontSize = 12.sp,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = Modifier.padding(bottom = 4.dp)
-    )
 }
 
 @Composable
@@ -270,50 +242,3 @@ private fun SimulateIncomingButton(onSimulateIncoming: () -> Unit) {
     }
 }
 
-@Composable
-private fun HomeQuickAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(IOSColors.SecondaryBackground)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(21.dp)
-        )
-    }
-}
-
-@Composable
-private fun ConnectionStatus(isConfigured: Boolean) {
-    val statusColor = if (isConfigured) IOSColors.StatusGreen else IOSColors.StatusYellow
-    val statusText = if (isConfigured) "Live voice ready" else "Demo mode"
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(IOSColors.SecondaryBackground)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-            .semantics { contentDescription = statusText },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-        Text(
-            text = statusText,
-            color = IOSColors.Label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            style = IOSTypography.bodySmall
-        )
-    }
-}

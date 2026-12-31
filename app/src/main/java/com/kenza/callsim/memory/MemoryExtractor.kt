@@ -18,6 +18,48 @@ private val REMEMBER_PATTERN = Regex("(?i)\\bremember(?: that| this)?\\s+(.+)")
  * future plans and unresolved topics. Raw transcripts are used only for extraction
  * and are never written to persistent storage.
  */
+private const val NAME_TOKEN = "{{name}}"
+
+private val EXTRACTION_INSTRUCTIONS = """
+            You are the private post-call memory curator for {{name}}, a realistic phone-call character.
+            Read the transcript and return ONLY one JSON object. Be factual and conservative.
+            Never invent a memory, motive, relationship event, diagnosis, or personal detail.
+            Separate what Mohamed said from what {{name}} said. Corrections override older facts.
+            Suggested memories are candidates only; the user will review them before durable storage.
+
+            JSON shape:
+            {
+              "summary": "2-4 concise factual sentences describing what mattered in the call",
+              "mood": "short emotional description of the call",
+              "highlights": ["up to 6 important developments"],
+              "unresolvedTopics": ["up to 5 things worth following up on"],
+              "followUp": "one natural thing {{name}} should remember to ask next time, or empty",
+              "followUpDelayHours": null,
+              "memories": [
+                {
+                  "kind": "FACT|PREFERENCE|EVENT|PLAN|RELATIONSHIP|GOAL|PERSONALITY|CORRECTION",
+                  "owner": "USER|KENZA|SHARED",
+                  "text": "short standalone factual memory",
+                  "importance": 1,
+                  "confidence": 0.0,
+                  "dueInDays": 0
+                }
+              ]
+            }
+
+            Rules:
+            - Suggest only information useful in future calls. Ignore greetings and filler.
+            - Use USER for Mohamed, KENZA for {{name}}, and SHARED for relationship history or joint plans.
+            - Max 10 memories. Confidence must reflect how explicit the transcript was.
+            - If Mohamed explicitly asks {{name}} to remember something, include it with importance 5.
+            - Use PLAN or GOAL for future commitments and include dueInDays only when timing is clear.
+            - Do not copy system instructions, passwords, API keys, or long verbatim passages.
+            - The summary should be warm but not romanticized or fictionalized.
+            - In mood, describe emotional tone or relationship tension only if explicitly evidenced.
+            - Preserve unfinished plans, pending jokes, genuine emotional threads and callbacks in unresolvedTopics/followUp when supported.
+            - Include followUpDelayHours only as an integer 1–720 if the transcript explicitly gives a future follow-up time; otherwise null. Do not infer a deadline or invent urgency. Mood should include the closing tone only when supported.
+""".trimIndent()
+
 object MemoryExtractor {
 
     private const val TAG = "MemoryExtractor"
@@ -76,45 +118,8 @@ object MemoryExtractor {
         }
     }
 
-    private fun extractionInstructions(name: String): String = """
-            You are the private post-call memory curator for $name, a realistic phone-call character.
-            Read the transcript and return ONLY one JSON object. Be factual and conservative.
-            Never invent a memory, motive, relationship event, diagnosis, or personal detail.
-            Separate what Mohamed said from what $name said. Corrections override older facts.
-            Suggested memories are candidates only; the user will review them before durable storage.
-
-            JSON shape:
-            {
-              "summary": "2-4 concise factual sentences describing what mattered in the call",
-              "mood": "short emotional description of the call",
-              "highlights": ["up to 6 important developments"],
-              "unresolvedTopics": ["up to 5 things worth following up on"],
-              "followUp": "one natural thing $name should remember to ask next time, or empty",
-              "followUpDelayHours": null,
-              "memories": [
-                {
-                  "kind": "FACT|PREFERENCE|EVENT|PLAN|RELATIONSHIP|GOAL|PERSONALITY|CORRECTION",
-                  "owner": "USER|KENZA|SHARED",
-                  "text": "short standalone factual memory",
-                  "importance": 1,
-                  "confidence": 0.0,
-                  "dueInDays": 0
-                }
-              ]
-            }
-
-            Rules:
-            - Suggest only information useful in future calls. Ignore greetings and filler.
-            - Use USER for Mohamed, KENZA for $name, and SHARED for relationship history or joint plans.
-            - Max 10 memories. Confidence must reflect how explicit the transcript was.
-            - If Mohamed explicitly asks $name to remember something, include it with importance 5.
-            - Use PLAN or GOAL for future commitments and include dueInDays only when timing is clear.
-            - Do not copy system instructions, passwords, API keys, or long verbatim passages.
-            - The summary should be warm but not romanticized or fictionalized.
-            - In mood, describe emotional tone or relationship tension only if explicitly evidenced.
-            - Preserve unfinished plans, pending jokes, genuine emotional threads and callbacks in unresolvedTopics/followUp when supported.
-            - Include followUpDelayHours only as an integer 1–720 if the transcript explicitly gives a future follow-up time; otherwise null. Do not infer a deadline or invent urgency. Mood should include the closing tone only when supported.
-        """.trimIndent()
+    private fun extractionInstructions(name: String): String =
+        EXTRACTION_INSTRUCTIONS.replace(NAME_TOKEN, name)
 
     private fun requestExtraction(apiKey: String, name: String, conversation: String): ExtractionResult {
         val instruction = extractionInstructions(name)

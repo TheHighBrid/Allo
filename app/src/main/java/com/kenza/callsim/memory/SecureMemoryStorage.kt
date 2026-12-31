@@ -42,11 +42,11 @@ internal class SecureMemoryStorage(context: Context) {
 
     @Synchronized
     fun write(plainText: String) {
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        // GCM is safe here: each write performs a fresh Cipher.init, so the platform generates
+        // a new random IV/nonce that is stored beside the ciphertext. The IV is never reused
+        // or supplied by the caller.
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection -- GCM is safe here:
-        // each write performs a fresh Cipher.init, so the platform generates a new random
-        // IV/nonce that is stored beside the ciphertext. The IV is never reused or supplied
-        // by the caller.
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
         val payload = JSONObject()

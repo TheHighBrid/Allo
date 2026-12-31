@@ -69,7 +69,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Editable Script Studio workspace with structured request controls and local draft persistence. */
-/** Editable Script Studio workspace with structured request controls and local draft persistence. */
 @Composable
 fun ScriptStudioScreen(
     onBack: () -> Unit,
@@ -118,7 +117,7 @@ fun ScriptStudioScreen(
 }
 
 /** Request controls, editable output and generation status for one editing session. */
-private class ScriptStudioFormState(restored: ScriptStudioDraft?) {
+internal class ScriptStudioFormState(restored: ScriptStudioDraft?) {
     var requestedMinutesText by mutableStateOf(restored?.requestedMinutes?.toString() ?: "10")
     var mode by mutableStateOf(restored?.mode ?: ScriptMode.CASUAL_DAILY)
     var language by mutableStateOf(restored?.language ?: "English")
@@ -504,56 +503,3 @@ private fun EditableScriptSection(form: ScriptStudioFormState) {
     }
 }
 
-@Composable
-private fun ScriptExportRow(form: ScriptStudioFormState) {
-    val context = LocalContext.current
-    val clipboard = remember(context) {
-        context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedButton(
-            onClick = {
-                val cleanText = ScriptTextExport.clean(form.scriptText)
-                if (cleanText.isBlank()) {
-                    form.errorMessage = "There is no spoken text to copy."
-                } else {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Kenza script", cleanText))
-                }
-            },
-            modifier = Modifier.weight(1f),
-        ) { Text("Copy clean text") }
-        OutlinedButton(
-            onClick = {
-                val cleanText = ScriptTextExport.clean(form.scriptText)
-                if (cleanText.isBlank()) {
-                    form.errorMessage = "There is no spoken text to export."
-                } else {
-                    val shareIntent = Intent(Intent.ACTION_SEND)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, cleanText)
-                    context.startActivity(Intent.createChooser(shareIntent, "Export Script Studio text"))
-                }
-            },
-            modifier = Modifier.weight(1f),
-        ) { Text("Export text") }
-    }
-}
-
-@Composable
-private fun SyntheticVoiceReminder() {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = IOSColors.SecondaryBackground),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Text(
-            text = "Synthetic voice reminder: only use a real person's voice or identity with their " +
-                "clear, informed consent. This editor does not render or share audio.",
-            color = IOSColors.SecondaryLabel,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(14.dp),
-        )
-    }
-}

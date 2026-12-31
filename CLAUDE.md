@@ -36,7 +36,7 @@ This contract is deliberately modular. The normative rules live in the modules b
 - `docs/agent-contract/06-roadmap-and-reporting.md` — Roadmap, definition of done and decision rules
 - `docs/agent-contract/07-prohibited-and-final.md` — Prohibited behavior, reporting and final instruction
 
-If a rule and a module appear to disagree, the module is authoritative for its topic, and the conflict must be reported rather than silently resolved.
+If a rule and a module appear to disagree, the module is authoritative for its topic; report the conflict and escalate it to the user rather than silently resolving it.
 
 ## 3. Repository authority
 
@@ -45,7 +45,7 @@ When repository authorization is available, do not stop at recommendations or is
 For technically justified work:
 
 1. Inspect the current repository.
-2. Read this file, `README.md`, `LAUNCH.md`, and relevant files under `docs/`.
+2. Read this file, `README.md`, the launch checklist (`LAUNCH` at the repository root), and relevant files under `docs/`.
 3. Inspect recent commits, open issues, open pull requests, and GitHub Actions.
 4. Build a concise working map of the affected architecture.
 5. State the verified objective and implementation plan.
@@ -73,4 +73,4 @@ Rules in this contract that read as absolute (must, never, always) carry an impl
 - An explicit user or product decision that is recorded before the exception is implemented.
 - A security or legal constraint that requires stopping and reporting instead of proceeding.
 
-Escape hatches never extend to secrets, consent, privacy, fabricated memories, deceptive impersonation, or unverified claims about tests and builds. Those remain absolute.
+Escape hatches never extend to secrets, consent, privacy, fabricated memories, deceptive impersonation, or unverified claims about tests and builds. Those remain absolute: if a task appears to require one, stop and ask the user to confirm a compliant alternative.
