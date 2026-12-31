@@ -22,27 +22,48 @@ internal sealed class ElevenLabsServerEvent {
         fun parse(json: JSONObject): ElevenLabsServerEvent {
             val type = json.optString("type")
             return when (type) {
-                "conversation_initiation_metadata" ->
-                    json.optJSONObject("conversation_initiation_metadata_event").let {
-                        Metadata(it.string("agent_output_audio_format"), it.string("user_input_audio_format"))
-                    }
-                "audio" -> json.optJSONObject("audio_event").let {
-                    val isFinal = it?.optBoolean("is_final", false) ?: false
-                    Audio(it.string("audio_base_64"), it.intOrNull(EVENT_ID), isFinal)
-                }
-                "user_transcript" ->
-                    UserTranscript(json.optJSONObject("user_transcription_event").string("user_transcript"))
-                "agent_response" -> AgentResponse(json.optJSONObject("agent_response_event").string("agent_response"))
-                "agent_response_correction" -> json.optJSONObject("agent_response_correction_event").let {
-                    AgentResponseCorrection(it.string("original_agent_response"), it.string("corrected_agent_response"))
-                }
-                "agent_response_complete" ->
-                    AgentResponseComplete(json.optJSONObject("agent_response_complete_event").intOrNull(EVENT_ID))
-                "interruption" -> Interruption(json.optJSONObject("interruption_event").intOrNull(EVENT_ID))
-                "ping" -> json.optJSONObject("ping_event").intOrNull(EVENT_ID)?.let(::Ping) ?: Other(type)
+                "conversation_initiation_metadata" -> parseMetadata(json)
+                "audio" -> parseAudio(json)
+                "user_transcript" -> parseUserTranscript(json)
+                "agent_response" -> parseAgentResponse(json)
+                "agent_response_correction" -> parseAgentResponseCorrection(json)
+                "agent_response_complete" -> parseAgentResponseComplete(json)
+                "interruption" -> parseInterruption(json)
+                "ping" -> parsePing(json)
                 else -> Other(type)
             }
         }
+
+        private fun parseMetadata(json: JSONObject): ElevenLabsServerEvent =
+            json.optJSONObject("conversation_initiation_metadata_event").let {
+                Metadata(it.string("agent_output_audio_format"), it.string("user_input_audio_format"))
+            }
+
+        private fun parseAudio(json: JSONObject): ElevenLabsServerEvent =
+            json.optJSONObject("audio_event").let { it ->
+                val isFinal = it?.optBoolean("is_final", false) ?: false
+                Audio(it.string("audio_base_64"), it.intOrNull(EVENT_ID), isFinal)
+            }
+
+        private fun parseUserTranscript(json: JSONObject): ElevenLabsServerEvent =
+            UserTranscript(json.optJSONObject("user_transcription_event").string("user_transcript"))
+
+        private fun parseAgentResponse(json: JSONObject): ElevenLabsServerEvent =
+            AgentResponse(json.optJSONObject("agent_response_event").string("agent_response"))
+
+        private fun parseAgentResponseCorrection(json: JSONObject): ElevenLabsServerEvent =
+            json.optJSONObject("agent_response_correction_event").let {
+                AgentResponseCorrection(it.string("original_agent_response"), it.string("corrected_agent_response"))
+            }
+
+        private fun parseAgentResponseComplete(json: JSONObject): ElevenLabsServerEvent =
+            AgentResponseComplete(json.optJSONObject("agent_response_complete_event").intOrNull(EVENT_ID))
+
+        private fun parseInterruption(json: JSONObject): ElevenLabsServerEvent =
+            Interruption(json.optJSONObject("interruption_event").intOrNull(EVENT_ID))
+
+        private fun parsePing(json: JSONObject): ElevenLabsServerEvent =
+            json.optJSONObject("ping_event").intOrNull(EVENT_ID)?.let(::Ping) ?: Other(json.optString("type"))
 
         private const val EVENT_ID = "event_id"
 

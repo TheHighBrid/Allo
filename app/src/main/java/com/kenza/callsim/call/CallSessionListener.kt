@@ -47,57 +47,74 @@ internal class CallSessionListener(
     override fun onReady(outputSampleRate: Int) {
         with(vm) {
             if (sessionEpoch != voiceSessionEpoch || userEnded) return
-            // A successful fresh-session recovery starts a new consecutive-failure window.
             reconnectBudget.reset()
-            if (player == null) {
-                reactions = if (config.reactiveListening) ReactiveListening(outputSampleRate) else null
-                player = PcmPlayer(outputSampleRate, telemetry.playback, config.phoneColoration).also { it.start() }
-            }
-            if (mic == null) {
-                speechEnergy.reset()
-                mic = MicRecorder(
-                    onChunk = { chunk ->
-                        val event = speechEnergy.onPcm(chunk)
-                        when (event) {
-                            LocalSpeechEnergyTracker.Event.START -> {
-                                client?.onUserSpeechActivity(true)
-                                telemetry.localSpeechStart()
-                                conversationFlow.onUserSpeechStart()
-                                lastUserSpeechStartMs = System.currentTimeMillis()
-                                reactions?.speechStarted(lastUserSpeechStartMs)
-                                userSpeechEndedMs = 0L
-                            }
-                            LocalSpeechEnergyTracker.Event.END -> {
-                                userSpeechEndedMs = speechEnergy.lastVoicedMs() ?: System.currentTimeMillis()
-                                client?.onUserSpeechActivity(false)
-                                telemetry.localSpeechEnd(userSpeechEndedMs)
-                                conversationFlow.onUserSpeechEnd()
-                            }
-                            null -> Unit
-                        }
-                        client?.sendAudio(chunk)
-                        if (event == LocalSpeechEnergyTracker.Event.END) {
-                            player?.cancelReaction()
-                            maybeClientEndpoint()
-                        }
-                        maybeListeningReaction()
-                    },
-                    onError = { msg -> viewModelScope.launch {
-                        if (sessionEpoch == voiceSessionEpoch) handleDisconnect("Microphone: $msg", fatal = true)
-                    } },
-                    onStreaming = { _state.update { it.copy(micStreaming = true) } }
-                ).also {
-                    it.speakerphoneOn = _state.value.isSpeakerOn
-                    it.muted = _state.value.isMuted
-                    it.start()
-                }
-            }
+            setupPlayer(outputSampleRate)
+            setupMic()
             if (_state.value.phase != CallPhase.ACTIVE) onSessionActive(demo = false)
             _state.update { it.copy(reconnecting = false) }
-            if (config.provider == ProviderType.GEMINI && !initiativeOpeningSent && !openingHeardThisCall) {
-                initiativeOpeningSent = true
-                client?.sendText("[[DIRECTOR: The call just connected. ${KenzaDynamicVariables.describe(callDirection())} Give only a short natural greeting, then listen.]]")
+            sendOpeningIfNeeded()
+        }
+    }
+
+    private fun setupPlayer(outputSampleRate: Int) = with(vm) {
+        if (player == null) {
+            reactions = if (config.reactiveListening) ReactiveListening(outputSampleRate) else null
+            player = PcmPlayer(outputSampleRate, telemetry.playback, config.phoneColoration).also { it.start() }
+        }
+    }
+
+    private fun setupMic() = with(vm) {
+        if (mic == null) {
+            speechEnergy.reset()
+            mic = MicRecorder(
+                onChunk = { chunk -> handleMicChunk(chunk) },
+                onError = { msg -> viewModelScope.launch {
+                    if (sessionEpoch == voiceSessionEpoch) handleDisconnect("Microphone: $msg", fatal = true)
+                } },
+                onStreaming = { _state.update { it.copy(micStreaming = true) } }
+            ).also {
+                it.speakerphoneOn = _state.value.isSpeakerOn
+                it.muted = _state.value.isMuted
+                it.start()
             }
+        }
+    }
+
+    private fun handleMicChunk(chunk: ByteArray) = with(vm) {
+        val event = speechEnergy.onPcm(chunk)
+        handleSpeechEnergyEvent(event)
+        client?.sendAudio(chunk)
+        if (event == LocalSpeechEnergyTracker.Event.END) {
+            player?.cancelReaction()
+            maybeClientEndpoint()
+        }
+        maybeListeningReaction()
+    }
+
+    private fun handleSpeechEnergyEvent(event: LocalSpeechEnergyTracker.Event?) = with(vm) {
+        when (event) {
+            LocalSpeechEnergyTracker.Event.START -> {
+                client?.onUserSpeechActivity(true)
+                telemetry.localSpeechStart()
+                conversationFlow.onUserSpeechStart()
+                lastUserSpeechStartMs = System.currentTimeMillis()
+                reactions?.speechStarted(lastUserSpeechStartMs)
+                userSpeechEndedMs = 0L
+            }
+            LocalSpeechEnergyTracker.Event.END -> {
+                userSpeechEndedMs = speechEnergy.lastVoicedMs() ?: System.currentTimeMillis()
+                client?.onUserSpeechActivity(false)
+                telemetry.localSpeechEnd(userSpeechEndedMs)
+                conversationFlow.onUserSpeechEnd()
+            }
+            null -> Unit
+        }
+    }
+
+    private fun sendOpeningIfNeeded() = with(vm) {
+        if (config.provider == ProviderType.GEMINI && !initiativeOpeningSent && !openingHeardThisCall) {
+            initiativeOpeningSent = true
+            client?.sendText("[[DIRECTOR: The call just connected. ${KenzaDynamicVariables.describe(callDirection())} Give only a short natural greeting, then listen.]]")
         }
     }
     override fun onAgentAudio(pcm: ByteArray) {

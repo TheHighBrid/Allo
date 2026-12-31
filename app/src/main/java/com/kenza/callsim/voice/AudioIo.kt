@@ -416,7 +416,7 @@ class PcmPlayer(
 
     /** A local reaction never creates a provider turn or competes with queued agent speech. */
     @Synchronized fun tryEnqueueReaction(pcm: ByteArray): Boolean {
-        if (!running || pcm.isEmpty() || queuedBytes.get() > 0 || AudioPlaybackGate.isBlocked()) return false
+        if (shouldSkipReactionEnqueue(pcm)) return false
         enqueueSlices(pcm, startsTurn = false, reaction = true)
         val durationMs = policy.durationMs(pcm.size) + GeminiLiveTuning.OUTPUT_BUFFER_MS +
             GeminiLiveTuning.PLAYBACK_TAIL_GUARD_MS
@@ -424,6 +424,9 @@ class PcmPlayer(
         AudioPlaybackGate.holdFor(durationMs)
         return true
     }
+
+    private fun shouldSkipReactionEnqueue(pcm: ByteArray): Boolean =
+        !running || pcm.isEmpty() || queuedBytes.get() > 0 || AudioPlaybackGate.isBlocked()
 
     @Synchronized fun cancelReaction() {
         if (reactionUntilNanos == 0L) return

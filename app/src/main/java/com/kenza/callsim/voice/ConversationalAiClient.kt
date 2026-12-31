@@ -186,54 +186,78 @@ class ElevenLabsProvider(
 
     private fun handle(webSocket: WebSocket, text: String) {
         val json = runCatching { JSONObject(text) }.getOrNull() ?: return
-        when (val event = ElevenLabsServerEvent.parse(json)) {
-            is ElevenLabsServerEvent.Metadata -> {
-                sessionReady = true
-                timing.sessionReady()
-                publicFallbackHint = null
-                val fmt = event.outputFormat
-                outputIsMulaw = fmt.startsWith("ulaw", ignoreCase = true)
-                val sampleRate = ElevenLabsClientMessages.sampleRateOf(fmt)
-                Log.i(TAG, "agent output format=$fmt -> rate=$sampleRate mulaw=$outputIsMulaw")
-                if (event.inputFormat.isNotBlank() &&
-                    event.inputFormat != ElevenLabsClientMessages.EXPECTED_INPUT_FORMAT
-                ) {
-                    // The mic always streams 16 kHz PCM; a different agent input format degrades STT.
-                    Log.w(TAG, "agent expects user_input_audio_format=${event.inputFormat}; app sends pcm_16000")
-                }
-                listener.onReady(sampleRate)
-            }
-            is ElevenLabsServerEvent.Audio -> {
-                // Late chunks from a reply the user already interrupted must never play.
-                if (event.base64.isEmpty() || !audioFilter.shouldPlay(event.eventId)) return
-                timing.firstAudio()
-                runCatching { Base64.decode(event.base64, Base64.DEFAULT) }.getOrNull()?.let { raw ->
-                    val pcm = if (outputIsMulaw) ulawToPcm16(raw) else raw
-                    listener.onAgentAudio(pcm)
-                }
-                if (event.isFinal) listener.onGenerationComplete()
-            }
-            is ElevenLabsServerEvent.UserTranscript -> if (event.text.isNotEmpty()) {
-                timing.speechFinalized()
-                listener.onUserText(event.text)
-            }
-            is ElevenLabsServerEvent.AgentResponse ->
-                if (event.text.isNotEmpty()) listener.onAgentText(event.text)
-            is ElevenLabsServerEvent.AgentResponseCorrection ->
-                if (event.corrected != event.original) {
-                    listener.onAgentTextCorrected(event.original, event.corrected)
-                }
-            // Requires agent_response_complete in the agent's client_events (see agent_configs/).
-            is ElevenLabsServerEvent.AgentResponseComplete -> listener.onTurnComplete()
-            is ElevenLabsServerEvent.Interruption -> {
-                audioFilter.onInterruption(event.eventId)
-                timing.interrupted()
-                listener.onInterrupted()
-            }
-            is ElevenLabsServerEvent.Ping ->
-                webSocket.send(ElevenLabsClientMessages.pong(event.eventId).toString())
+        handleEvent(webSocket, ElevenLabsServerEvent.parse(json))
+    }
+
+    private fun handleEvent(webSocket: WebSocket, event: ElevenLabsServerEvent) {
+        when (event) {
+            is ElevenLabsServerEvent.Metadata -> handleMetadata(event)
+            is ElevenLabsServerEvent.Audio -> handleAudio(event)
+            is ElevenLabsServerEvent.UserTranscript -> handleUserTranscript(event)
+            is ElevenLabsServerEvent.AgentResponse -> handleAgentResponse(event)
+            is ElevenLabsServerEvent.AgentResponseCorrection -> handleAgentResponseCorrection(event)
+            is ElevenLabsServerEvent.AgentResponseComplete -> handleAgentResponseComplete()
+            is ElevenLabsServerEvent.Interruption -> handleInterruption(event)
+            is ElevenLabsServerEvent.Ping -> handlePing(webSocket, event)
             is ElevenLabsServerEvent.Other -> Unit
         }
+    }
+
+    private fun handleMetadata(event: ElevenLabsServerEvent.Metadata) {
+        sessionReady = true
+        timing.sessionReady()
+        publicFallbackHint = null
+        val fmt = event.outputFormat
+        outputIsMulaw = fmt.startsWith("ulaw", ignoreCase = true)
+        val sampleRate = ElevenLabsClientMessages.sampleRateOf(fmt)
+        Log.i(TAG, "agent output format=$fmt -> rate=$sampleRate mulaw=$outputIsMulaw")
+        if (event.inputFormat.isNotBlank() &&
+            event.inputFormat != ElevenLabsClientMessages.EXPECTED_INPUT_FORMAT
+        ) {
+            Log.w(TAG, "agent expects user_input_audio_format=${event.inputFormat}; app sends pcm_16000")
+        }
+        listener.onReady(sampleRate)
+    }
+
+    private fun handleAudio(event: ElevenLabsServerEvent.Audio) {
+        if (event.base64.isEmpty() || !audioFilter.shouldPlay(event.eventId)) return
+        timing.firstAudio()
+        runCatching { Base64.decode(event.base64, Base64.DEFAULT) }.getOrNull()?.let { raw ->
+            val pcm = if (outputIsMulaw) ulawToPcm16(raw) else raw
+            listener.onAgentAudio(pcm)
+        }
+        if (event.isFinal) listener.onGenerationComplete()
+    }
+
+    private fun handleUserTranscript(event: ElevenLabsServerEvent.UserTranscript) {
+        if (event.text.isNotEmpty()) {
+            timing.speechFinalized()
+            listener.onUserText(event.text)
+        }
+    }
+
+    private fun handleAgentResponse(event: ElevenLabsServerEvent.AgentResponse) {
+        if (event.text.isNotEmpty()) listener.onAgentText(event.text)
+    }
+
+    private fun handleAgentResponseCorrection(event: ElevenLabsServerEvent.AgentResponseCorrection) {
+        if (event.corrected != event.original) {
+            listener.onAgentTextCorrected(event.original, event.corrected)
+        }
+    }
+
+    private fun handleAgentResponseComplete() {
+        listener.onTurnComplete()
+    }
+
+    private fun handleInterruption(event: ElevenLabsServerEvent.Interruption) {
+        audioFilter.onInterruption(event.eventId)
+        timing.interrupted()
+        listener.onInterrupted()
+    }
+
+    private fun handlePing(webSocket: WebSocket, event: ElevenLabsServerEvent.Ping) {
+        webSocket.send(ElevenLabsClientMessages.pong(event.eventId).toString())
     }
 
     override fun sendAudio(pcm16le16k: ByteArray) {

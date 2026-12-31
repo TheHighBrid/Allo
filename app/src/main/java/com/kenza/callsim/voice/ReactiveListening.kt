@@ -37,14 +37,17 @@ internal class ReactiveListening(
 
     @Synchronized fun complete(interrupted: Boolean) {
         val text = candidateText.lowercase().replace(Regex("""[^a-z]"""), "")
-        if (!interrupted && !oversized && capture.size() in minBytes..maxBytes &&
-            text in setOf("mm", "mmm", "mhm", "mmhm", "hmm", "hm")) {
+        if (shouldCacheQuietReaction(interrupted, text)) {
             cached = quiet(capture.toByteArray())
         }
         capture.reset()
         candidateText = ""
         oversized = false
     }
+
+    private fun shouldCacheQuietReaction(interrupted: Boolean, text: String): Boolean =
+        !interrupted && !oversized && capture.size() in minBytes..maxBytes &&
+            text in setOf("mm", "mmm", "mhm", "mmhm", "hmm", "hm")
 
     @Synchronized fun speechStarted(nowMs: Long) {
         speechStart = nowMs
@@ -55,12 +58,15 @@ internal class ReactiveListening(
     @Synchronized fun userText(text: String) { userText = append(userText, text) }
 
     @Synchronized fun reaction(nowMs: Long, safeRoute: Boolean, neutralContext: Boolean): ByteArray? {
-        if (!safeRoute || !neutralContext || playedThisMonologue || speechStart == 0L ||
-            nowMs - speechStart < 6_000L || nowMs < nextAllowedMs) return null
+        if (shouldSkipReaction(nowMs, safeRoute, neutralContext)) return null
         if (userText.trim().split(Regex("""\s+""")).size < 4 ||
             TurnPolicy.classify(userText) != TurnPolicy.Intent.NORMAL) return null
         return cached?.copyOf()
     }
+
+    private fun shouldSkipReaction(nowMs: Long, safeRoute: Boolean, neutralContext: Boolean): Boolean =
+        !safeRoute || !neutralContext || playedThisMonologue || speechStart == 0L ||
+            nowMs - speechStart < 6_000L || nowMs < nextAllowedMs
 
     @Synchronized fun played(nowMs: Long) {
         playedThisMonologue = true

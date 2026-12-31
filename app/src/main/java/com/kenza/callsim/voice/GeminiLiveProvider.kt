@@ -78,6 +78,9 @@ class GeminiLiveProvider(
     @Volatile private var continuityEnabled = true
     @Volatile private var retriedWithoutContinuity = false
 
+    private val shouldRetryWithoutContinuity: Boolean
+        get() = !readyForAudio && continuityEnabled && !retriedWithoutContinuity
+
     override fun start() {
         val epoch = lifecycleEpoch.incrementAndGet()
         timing.connectionStarted()
@@ -159,7 +162,7 @@ class GeminiLiveProvider(
                     listener.onClosed("Session checkpoint rejected; reconnecting with recent call context", fatal = false)
                     return
                 }
-                if (code == 1007 && !readyForAudio && continuityEnabled && !retriedWithoutContinuity) {
+                if (code == 1007 && shouldRetryWithoutContinuity) {
                     Log.w(TAG, "continuity setup rejected ($reason); retrying without it")
                     continuityEnabled = false
                     retriedWithoutContinuity = true

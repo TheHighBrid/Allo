@@ -209,40 +209,15 @@ object InitiativeEngine {
         val importance = item.importance.coerceIn(1, 5)
 
         if ((item.kind == MemoryKind.PLAN || item.kind == MemoryKind.GOAL) && !item.done) {
-            val dueBoost = item.dueAt?.let { due ->
-                val delta = kotlin.math.abs(due - now)
-                when {
-                    delta <= DAY_MS -> 16
-                    delta <= 3 * DAY_MS -> 10
-                    delta <= 7 * DAY_MS -> 5
-                    else -> 0
-                }
-            } ?: 0
             return InitiativeSeed(
                 token = "memory:${item.id}",
                 kind = InitiativeKind.OPEN_PLAN,
                 cue = "There is an open plan or goal in your shared continuity: $text. Use the timing and relationship context to decide whether to ask about it, challenge it, celebrate progress, or connect it to something else.",
-                relevance = 23 + importance * 3 + recency + dueBoost,
+                relevance = 23 + importance * 3 + recency + dueBoost(item.dueAt, now),
             )
         }
 
-        val (kind, ownerBoost, framing) = when (item.owner) {
-            MemoryOwner.KENZA -> Triple(
-                InitiativeKind.KENZA_MEMORY,
-                12,
-                "This is associated with your own established interests, opinions, or history: $text. You are allowed to bring it up because YOU find it relevant or interesting, not only because Mohamed mentioned it first."
-            )
-            MemoryOwner.SHARED -> Triple(
-                InitiativeKind.SHARED_MEMORY,
-                9,
-                "This belongs to your shared history: $text. Let it spark a natural thought, callback, question, disagreement, joke, or new direction."
-            )
-            MemoryOwner.USER -> Triple(
-                InitiativeKind.USER_MEMORY,
-                3,
-                "This is something meaningful about Mohamed: $text. Only use it if it creates a specific, timely conversation rather than a database-style check-in."
-            )
-        }
+        val (kind, ownerBoost, framing) = ownerKindAndFraming(item)
         return InitiativeSeed(
             token = "memory:${item.id}",
             kind = kind,
@@ -250,6 +225,36 @@ object InitiativeEngine {
             relevance = 16 + importance * 3 + recency + ownerBoost + if (item.pinned) 5 else 0,
         )
     }
+
+    private fun dueBoost(dueAt: Long?, now: Long): Int =
+        dueAt?.let { due ->
+            val delta = kotlin.math.abs(due - now)
+            when {
+                delta <= DAY_MS -> 16
+                delta <= 3 * DAY_MS -> 10
+                delta <= 7 * DAY_MS -> 5
+                else -> 0
+            }
+        } ?: 0
+
+    private fun ownerKindAndFraming(item: MemoryItem): Triple<InitiativeKind, Int, String> =
+        when (item.owner) {
+            MemoryOwner.KENZA -> Triple(
+                InitiativeKind.KENZA_MEMORY,
+                12,
+                "This is associated with your own established interests, opinions, or history: ${item.text.clean()}. You are allowed to bring it up because YOU find it relevant or interesting, not only because Mohamed mentioned it first."
+            )
+            MemoryOwner.SHARED -> Triple(
+                InitiativeKind.SHARED_MEMORY,
+                9,
+                "This belongs to your shared history: ${item.text.clean()}. Let it spark a natural thought, callback, question, disagreement, joke, or new direction."
+            )
+            MemoryOwner.USER -> Triple(
+                InitiativeKind.USER_MEMORY,
+                3,
+                "This is something meaningful about Mohamed: ${item.text.clean()}. Only use it if it creates a specific, timely conversation rather than a database-style check-in."
+            )
+        }
 
     private fun socialSeed(snapshot: MemorySnapshot): InitiativeSeed {
         val hasProfiles = snapshot.profiles.kenzaProfile.isNotBlank() ||

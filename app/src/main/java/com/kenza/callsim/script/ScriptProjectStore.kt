@@ -123,10 +123,13 @@ class ScriptProjectStore(context: Context) {
         if (prefs.getBoolean(KEY_MIGRATED, false)) return
         val legacy = prefs.getString(KEY_LEGACY_CURRENT_DRAFT, null)?.let(ScriptStudioDraftCodec::decode)
         prefs.edit().putBoolean(KEY_MIGRATED, true).apply()
-        if (legacy != null && (legacy.scriptText.isNotBlank() || legacy.callReason.isNotBlank() || legacy.topicsText.isNotBlank())) {
+        if (legacy != null && legacyHasContent(legacy)) {
             create(legacy.generatedTitle ?: "Recovered draft", legacy)
         }
     }
+
+    private fun legacyHasContent(legacy: ScriptStudioDraft): Boolean =
+        legacy.scriptText.isNotBlank() || legacy.callReason.isNotBlank() || legacy.topicsText.isNotBlank()
 
     companion object {
         fun emptyDraft() = ScriptStudioDraft(

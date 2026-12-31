@@ -286,13 +286,16 @@ class CallViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun maybeListeningReaction() {
-        if (!speechEnergy.isSpeaking() || agentSpeakingTurn || interruptedTurn || _state.value.reconnecting) return
+        if (shouldSkipListeningReaction()) return
         val bank = reactions ?: return
         val now = System.currentTimeMillis()
         val clip = bank.reaction(now, mic?.allowsReaction() == true,
             director.snapshot().mood != KenzaLiveDirector.Mood.CONCERNED) ?: return
         if (player?.tryEnqueueReaction(clip) == true) bank.played(now)
     }
+
+    private fun shouldSkipListeningReaction(): Boolean =
+        !speechEnergy.isSpeaking() || agentSpeakingTurn || interruptedTurn || _state.value.reconnecting
 
     internal fun maybeClientEndpoint() {
         if (client !is GeminiLiveProvider || config.adaptiveTurns) return
